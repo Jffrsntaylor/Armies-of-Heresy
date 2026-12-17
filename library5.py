@@ -133,6 +133,13 @@ def attach_books(db, directory):
             node = db["nodes"][uid]
             if node.get("expansion"):
                 continue
+            if book == "Imperial Guard" and start and node["name"] == "Infantry Platoon":
+                # The optional squads are on the page following the command squad.
+                for cid in node.get("children", []):
+                    child = db["nodes"][cid]
+                    page = 98 if child["name"] == "Platoon Command Squad" else 99
+                    if fold(child["name"]) in by_book[book][page-1][1]:
+                        child["pages"] = [page]
             base = re.sub(r" in Terminator Armour$", "", node["name"])
             if base in ("Terminator Librarian", "Terminator Reclusiarch", "Terminator Captain", "Terminator Chaplain"):
                 base = base.removeprefix("Terminator ")

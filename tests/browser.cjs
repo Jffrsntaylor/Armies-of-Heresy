@@ -131,6 +131,7 @@ async function run(){
         await click("#gear-title + details > .definition > [data-find]");
         await loaded();await click("#close-book");
       }
+      await require("./guard.cjs")(page);
       await action("new");await $("#side").selectOption("Xenos");
       await selectArmy("Necrons");await add("Necron Warriors");
       assert.equal(await $(".budget b").textContent(),"65");

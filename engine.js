@@ -90,11 +90,11 @@ const Army = (() => {
     for(const [id,p] of profiles)if(p.count===0)profiles.delete(id);
   }
 
-  function evaluate(db, unit, side) {
+  function evaluate(db, unit, side, squad=null) {
     const chosen = [], profiles = new Map(), rules = new Map(), warnings = new Set();
     let base = 0, perModel = 0, models = 0;
     const choices = unit.choices || {};
-    const root = db.nodes[unit.id];
+    const root = squad ? squad.n : db.nodes[unit.id];
     function walk(c, copies, depth, ancestors, inModel) {
       if (!c.qty || depth > 28 || ancestors.has(c.id)) return;
       const {id,n,path,qty} = c;
@@ -123,7 +123,9 @@ const Army = (() => {
       for (const child of list) walk(child,copies,depth+1,ancestors,inModel || n.kind === "model");
       ancestors.delete(id);
     }
-    walk({n:root,id:unit.id,path:"",qty:1},1,0,new Set(),false);
+    // A platoon can contain several identical squads. Keep the original choice
+    // paths but evaluate a single copy for its stat line and equipment counts.
+    walk({n:root,id:squad?.id??unit.id,path:squad?.path??"",qty:1},1,0,new Set(),false);
     // Some Heresy vehicles and teams are upgrades with a stat line, without
     // a separate model node. Use profile counts only when no model is given.
     if(!models)for(const p of profiles.values()){
@@ -149,9 +151,15 @@ const Army = (() => {
       if(op==="append")p.stats[key]+=" "+val;
       if(op==="increment" && Number.isFinite(+p.stats[key]))p.stats[key]=String(+p.stats[key]+Number(val));
     }
-    const extra = (unit.extras || []).reduce((s,e)=>s + e.qty*e.cost,0);
+    const extra = squad ? 0 : (unit.extras || []).reduce((s,e)=>s + e.qty*e.cost,0);
     const cost = base + perModel*Math.max(1,models) + extra;
-    return {root,chosen,models,cost,profiles:[...profiles.values()],rules:[...rules.values()],warnings:[...warnings]};
+    const result={root,chosen,models,cost,profiles:[...profiles.values()],rules:[...rules.values()],warnings:[...warnings]};
+    if(!squad && db.edition==="fifth" && root.role && / Platoon$/.test(root.name)){
+      result.squads=chosen.filter(c=>c.depth===1).map(c=>({
+        path:c.path,qty:c.qty,report:evaluate(db,unit,side,c)
+      }));
+    }
+    return result;
   }
 
   function setQty(db, unit, path, value) {

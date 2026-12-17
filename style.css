@@ -164,6 +164,16 @@ kbd{margin-left:auto;color:var(--dim);border:1px solid #92775578;border-radius:3
 .opt-row{display:flex;align-items:center;gap:6px;min-height:39px;border-top:1px solid var(--faint);font-size:15px;padding:4px 0}
 .opt-row>button{flex:1;justify-content:start;text-align:left;padding:4px}
 .opt-row>.pick+button{flex:0}
+.opt-row>.pick+button:has(+[data-action=squad]){flex:0 0 32px;justify-content:center}
+.opt-row>button[data-action=squad]{flex:0 0 34px;justify-content:center;color:var(--gold);padding:7px}
+.opt-row>button[data-action=squad]:hover{background:var(--wash);color:var(--gold2)}
+.opt-row .pick:disabled{opacity:.65}
+.squad-help{font-size:14px;margin:6px 0 10px}
+.squad-card{margin-bottom:16px}
+.squad-card button{width:100%;justify-content:space-between;text-align:left;font-weight:660;padding:6px 3px;color:var(--rubric)}
+.squad-card button:hover{background:#79552122}
+.squad-card small{display:block;font-weight:500;color:var(--ink);font-size:14px}
+.squad-card .tablewrap{margin:0}
 .opt-name{flex:1;font-weight:540;overflow-wrap:anywhere}
 .opt-row small{font-size:13px;color:var(--dim);font-weight:400}
 .opt-name small{display:block;color:var(--gold)}

@@ -107,6 +107,33 @@ test("40K 5th edition starter selections across all army lists",()=>{
   }
 });
 
+test("Conscripts retain their own profile, equipment, model limits and cost inside the platoon",()=>{
+  const {summary,set}=start(fifth,"Imperial Guard","Infantry Platoon");
+  const squad=name=>summary().squads.find(x=>x.report.root.name===name);
+  const conscripts=()=>squad("Conscripts").report;
+  assert.equal(squad("Conscripts"),undefined);
+  assert.equal(squad("Infantry Squad").qty,2);
+  assert.equal(squad("Infantry Squad").report.models,10);
+  set("Infantry Platoon","Conscripts",1);
+  for(const [request,count] of [[20,20],[31,31],[60,50],[2,20]]){
+    const platoon=set("Conscripts","Conscript",request);
+    const s=conscripts();
+    assert.deepEqual([s.models,s.cost],[count,4*count]);
+    assert.deepEqual([platoon.models,platoon.cost],[25+count,130+4*count]);
+    assert.deepEqual(s.profiles.map(p=>[p.name,p.count]),[
+      ["Conscript",count],["Lasgun",count],["Close Combat Weapon",count],["Flak Armour",count]]);
+    assert.deepEqual(s.profiles[0].stats,{WS:"2",BS:"2",S:"3",T:"3",W:"1",I:"3",A:"1",Ld:"5",Sv:"5+"});
+    assert.deepEqual(s.rules,[]);
+  }
+  set("Officer","Commander Chenkov",1);
+  assert(!conscripts().rules.length);
+  set("Conscripts","Send in the Next Wave",1);
+  assert.equal(conscripts().cost,155);
+  assert.deepEqual(conscripts().rules.map(r=>r.name),["Send in the Next Wave"]);
+  assert.equal(summary().cost,335);
+  assert.equal(set("Infantry Platoon","Conscripts",0).models,25);
+  assert.equal(squad("Conscripts"),undefined);
+});
 test("Tactical Squad size, specialist swaps, transport and independent copies",()=>{
   const {summary,set}=start(fifth,"Space Marines","Tactical Squad");
   assert.equal(summary().cost,90);

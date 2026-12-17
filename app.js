@@ -16,6 +16,7 @@ const tools = (action,symbol,label,extra="")=>`<button data-action="${action}" t
 const isMobile = () => matchMedia("(max-width: 900px)").matches;
 let store = {lists:[],current:{}}, db, game, army, faction, active, preview, editor, lookup, index, loadId=0;
 let tab = "roster", filter = "", hits = [], hit = 0, undo = [], redo = [], base = new Map(), evaluated;
+let squadPath="";
 let closed = new Set(), expanded = new Set(), openRules = new Set(), toastTimer;
 try { const saved = JSON.parse(localStorage.getItem(storageKey)); if (saved?.lists) store=saved; } catch {}
 function notice(text) {
@@ -101,7 +102,7 @@ function refreshDescriptions() {
   if(!army||document.body.classList.contains("loading"))return;
   index=null;
   base.clear();
-  evaluated=new Map(army.units.map(u=>[u.key,Army.evaluate(db,u,army.side)]));
+  evaluateRoster();
   const scroll=$("#sheet").scrollTop;
   renderSheet();
   $("#sheet").scrollTop=scroll;
@@ -121,6 +122,7 @@ function openRoster(r) {
 }
 function clearSelection(){
   editor=lookup=preview=active=null;
+  squadPath="";
   expanded.clear(); openRules.clear();
 }
 function resetCatalogue() {
@@ -192,8 +194,18 @@ function art(n,fid){
   const i=portrait(n,fid);
   return `<span class="portrait" style="--px:${i%4*100/3}%;--py:${Math.floor(i/4)*100/3}%" aria-hidden="true"></span>`;
 }
-function render(){
+function evaluateRoster(){
   evaluated = new Map(army.units.map(u=>[u.key,Army.evaluate(db,u,army.side)]));
+  if(game!=="fifth")return;
+  const hasChenkov=[...evaluated.values()].some(r=>r.chosen.some(c=>c.n.name==="Commander Chenkov"));
+  for(const r of evaluated.values())if(r.squads){
+    r.hasChenkov=hasChenkov;
+    if(!hasChenkov && r.chosen.some(c=>c.n.name==="Send in the Next Wave"))
+      r.warnings.push("Send in the Next Wave requires Commander Chenkov in the army.");
+  }
+}
+function render(){
+  evaluateRoster();
   const total = [...evaluated.values()].reduce((a,r)=>a+r.cost,0);
   const remaining=army.limit-total;
   document.title=army.name+" · Armies of Heresy";
@@ -259,7 +271,7 @@ function renderArmy(){
         return `<div class="card ${active===u.key&&!preview?"selected":""}" data-key="${u.key}">
           <div class="unit">
             <button class="unit-name" data-action="select">${art(n,fid)}<span><strong>${esc(n.name)}</strong>
-              <small>${esc(n.role)}${r.models?" &nbsp;·&nbsp; "+r.models+(r.models===1?" model":" models"):""}${r.warnings.length?' &nbsp; '+icon("warning"):""}</small></span>${points(r.cost)}</button>
+              <small>${esc(n.role)}${r.models?" &nbsp;·&nbsp; "+r.models+(r.models===1?" model":" models")+(r.squads?" total":""):""}${r.warnings.length?' &nbsp; '+icon("warning"):""}</small></span>${points(r.cost)}</button>
             ${tools("unit-menu","dots","Unit actions")}
             ${tools("edit",editing?"up":"down",editing?"Close options":"Edit models and equipment",`aria-expanded="${editing}"`)}
           </div>
@@ -280,16 +292,24 @@ function renderEditor(u,r) {
       const selected=(isGroup?Army.options(db,n,c.path,u.choices).filter(x=>x.qty&&x.n.kind!=="group"):[]);
       const open=expanded.has(c.path), nested=n.children?.length && qty;
       const unitCost=Army.price(n,r.chosen)*copies*(n.perModel?Math.max(1,r.models):1);
-      const price=unitCost?`<small>${unitCost>0?"+":""}${fmt(unitCost)} pts${n.perModel?" ("+n.cost+"/model)":copies>1?" ("+Army.price(n,r.chosen)+" each)":""}</small>`:"";
+      const squad=r.squads?.find(s=>s.path===c.path);
+      const conscripts=r.squads && n.name==="Conscripts";
+      const needsOfficer=r.squads && n.name==="Send in the Next Wave" && !r.hasChenkov;
+      let price=unitCost?`<small>${unitCost>0?"+":""}${fmt(unitCost)} pts${n.perModel?" ("+n.cost+"/model)":copies>1?" ("+Army.price(n,r.chosen)+" each)":""}</small>`:"";
+      if(squad)price=`<small>${squad.report.models} models · ${fmt(squad.report.cost)} pts${qty>1?" per squad":""}</small>`;
+      else if(conscripts)price='<small>20–50 models · from 80 pts</small>';
+      else if(r.squads && n.name==="Conscript")price=`<small>${min}–${max} models · ${n.cost} pts each</small>`;
+      if(needsOfficer)price+='<small>Requires Commander Chenkov</small>';
       const atMax=qty>=max || (group && !single && total>=Army.high(parent));
       const step=`<div class="step">${tools("minus","minus","Remove one "+n.name,attr(qty<=min,"disabled"))}<input type="number" aria-label="${esc(n.name)} quantity" min="${min}" max="${max}" value="${qty}" data-qty>${tools("plus","plus","Add one "+n.name,attr(atMax,"disabled"))}</div>`;
       const label=`<span class="opt-name">${esc(n.name)}${isGroup?`<small>${esc(selected.map(x=>(x.qty>1?x.qty+" × ":"")+x.n.name).join(", ")|| (min?"Choose "+min:"Optional"))}</small>`:price}</span>`;
       const canToggle=!isGroup&&!fixed&&(single||max<=1);
       return `<div class="option ${isGroup?"nested":""}" data-path="${esc(c.path)}">
         <div class="opt-row">
-          ${canToggle?`<button data-action="toggle" class="pick" role="${single?"radio":"checkbox"}" aria-checked="${!!qty}"><i>${qty?icon("check"):""}</i>${label}</button>`:
+          ${canToggle?`<button data-action="toggle" class="pick" role="${single?"radio":"checkbox"}" aria-checked="${!!qty}"${attr(needsOfficer&&!qty,"disabled")}><i>${qty?icon("check"):""}</i>${label}</button>`:
               nested?`<button data-action="expand">${icon(open?"up":"down")}${label}</button>`:label}
           ${canToggle&&nested?tools("expand",open?"up":"down","Configure "+n.name):""}
+          ${squad?tools("squad","eye","View "+n.name+" profile",`data-squad="${esc(c.path)}"`):""}
           ${isGroup||canToggle?"":fixed?`<small>${qty>1?qty+"×":"Included"}</small>`:step}
         </div>
         ${open&&nested?`<div class="children">${children(n,c.path,depth+1,copies*qty)}</div>`:""}
@@ -357,8 +377,34 @@ function referenceLinks(item,fid) {
   }
   return `<button class="book-link" data-find="${esc(item.name)}" data-fid="${esc(fid)}">${icon("book")}Find in books</button>`;
 }
-function unitSheet(r,fid) {
+function platoonOverview(r){
+  const rows=r.squads.map(({path,qty,report})=>{
+    const name=report.root.name;
+    return `<section class="squad-card">
+      <button data-action="squad" data-squad="${esc(path)}" aria-label="Inspect ${esc(name)}">
+        <span>${qty>1?qty+" × ":""}${esc(name)}
+        <small>${report.models} models${qty>1?" each":""} · ${fmt(qty*report.cost)} pts${qty>1?" total":""}</small></span>
+        ${icon("next")}</button>
+      ${statTables(report.profiles.filter(isStat))}
+    </section>`;
+  }).join("");
+  const extras=preview||lookup?[]:getUnit(active)?.extras||[];
+  return `<h3>${icon("shield")}Squad profiles</h3>
+    <p class="squad-help">Select a squad for its equipment and rules.</p>${rows}
+    ${extras.map(e=>`<div class="plain">${e.qty}× ${esc(e.name)} · ${points(e.qty*e.cost)}</div>`).join("")}`;
+}
+function unitSheet(r,fid,part=null) {
   const n=r.root;
+  if(r.squads){
+    const selected=r.squads.find(s=>s.path===(lookup?lookup.squadPath:squadPath));
+    if(selected)return `<button class="back" data-action="platoon">${icon("back")}Back to ${esc(n.name)}</button>`+
+      unitSheet(selected.report,fid,selected);
+  }
+  const role=part?"Platoon squad":n.role;
+  const head=`<div class="sheet-heading">${art(n,fid)}<div class="eyebrow">${icon(roleIcon(role))}${esc(role)}</div>
+    <h2>${esc(n.name)}</h2><div class="meta">${r.squads?"Platoon total · ":""}${points(r.cost)}${r.models?" &nbsp;·&nbsp; "+r.models+" model"+(r.models===1?"":"s"):""}${part?.qty>1?" per squad":""}</div></div>
+    ${preview&&!lookup&&!part?`<button class="add-sheet" data-action="add" data-id="${preview}">${icon("plus")}Add to roster</button>`:""}`;
+  if(r.squads)return head+Books.codex(n,fid)+platoonOverview(r)+cite(n.source);
   const stats=r.profiles.filter(isStat);
   const equipment=r.profiles.filter(p=>!isStat(p)&&!/^(Base|Unit|Model)$/.test(p.type));
   const meta=r.profiles.filter(p=>!stats.includes(p)&&!equipment.includes(p));
@@ -370,10 +416,9 @@ function unitSheet(r,fid) {
   const additions=getUnit(active)?.extras || [];
   const items=equipment.map(p=>disclosure(p.name,infoRows(p)+referenceLinks(p,fid),"gear",p.type==="Wargear Item"?0:p.count)).join("")+
     [...plain].map(([s,count])=>`<div class="plain">${count>1?count+"× ":""}${esc(s)}</div>`).join("")+
-    (!preview&&!lookup?additions.map(e=>`<div class="plain">${e.qty}× ${esc(e.name)} · ${points(e.qty*e.cost)}</div>`).join(""):"");
-  return `<div class="sheet-heading">${art(n,fid)}<div class="eyebrow">${icon(roleIcon(n.role))}${esc(n.role)}</div>
-    <h2>${esc(n.name)}</h2><div class="meta">${points(r.cost)}${r.models?" &nbsp;·&nbsp; "+r.models+" model"+(r.models===1?"":"s"):""}</div></div>
-    ${preview&&!lookup?`<button class="add-sheet" data-action="add" data-id="${preview}">${icon("plus")}Add to roster</button>`:""}
+    (!preview&&!lookup&&!part?additions.map(e=>`<div class="plain">${e.qty}× ${esc(e.name)} · ${points(e.qty*e.cost)}</div>`).join(""):"");
+  return head+`${part?.qty>1?`<p class="squad-help">Showing one of ${part.qty} squads with the same equipment.</p>`:""}
+    ${part && n.name==="Conscripts"?'<p class="squad-help">20–50 Conscripts · 4 pts each</p>':""}
     ${Books.available()?`<div class="sheet-links">${Books.codex(n,fid)}${items?`<button class="book-link" data-action="gear">${icon("swords")}Wargear</button>`:""}</div>`:""}
     ${stats.length?statTables(stats):""}
     ${meta.map(p=>`<div class="traits">${Object.entries(p.stats).map(([k,v])=>`<span><b>${esc(k)}</b> ${esc(v)}</span>`).join("")}</div>`).join("")}
@@ -422,7 +467,7 @@ function chooseHit(i){
   const chosen=hits[i];
   hideHits();$("#look").blur();
   if(chosen.kind==="page"){Books.open(chosen.book,chosen.page,$("#look").value);return;}
-  lookup=chosen;openRules.clear();
+  lookup={...chosen};openRules.clear();
   $("#look").value=lookup.name;renderSheet();$("#sheet").scrollTop=0;
 }
 
@@ -551,7 +596,17 @@ function editQty(el,delta) {
   const qty=Army.options(db,n,p,u.choices).find(c=>c.path===path).qty;
   const value=delta==="toggle"?Number(!qty):delta?qty+delta:el.value;
   lookup=null;
-  change(()=>Army.setQty(db,u,path,value));
+  const platoon=evaluated.get(u.key).squads;
+  change(()=>{
+    Army.setQty(db,u,path,value);
+    if(platoon){
+      const id=path.split("/")[1];
+      const next=path==="/"+id&&!+value?"":"/"+id;
+      if(squadPath!==next){openRules.clear();$("#sheet").scrollTop=0;}
+      squadPath=next;
+      if(next && db.nodes[id].name==="Conscripts")expanded.add(next);
+    }
+  });
 }
 function handle(action,b) {
   const u=getUnit(b.closest("[data-key]")?.dataset.key || active);
@@ -601,8 +656,14 @@ function handle(action,b) {
       selectUnit(u,editor!==u.key);
       render();break;
     case "inspect":lookup=null;renderSheet();$("#sheet").scrollTop=0;setPanel("reference");break;
+    case "squad":case "platoon":{
+      const next=b.dataset.squad||"";
+      if(lookup && b.closest("#sheet"))lookup.squadPath=next;
+      else {lookup=null;squadPath=next;}
+      openRules.clear();renderSheet();$("#sheet").scrollTop=0;setPanel("reference");break;
+    }
     case "unit-menu":
-      active=u.key;preview=lookup=null;editor=null;render();
+      active=u.key;preview=lookup=null;editor=null;squadPath="";render();
       dialog(db.nodes[u.id].name,menuButton("edit-from-menu","edit","Edit models and equipment")+menuButton("see-unit","eye","View unit details")+menuButton("duplicate","copy","Duplicate unit")+menuButton("remove","trash","Remove unit"));break;
     case "edit-from-menu":modal.close();selectUnit(u,true);render();break;
     case "see-unit":modal.close();setPanel("reference");break;
@@ -621,6 +682,9 @@ function handle(action,b) {
     case "expand":{
       const path=b.closest("[data-path]").dataset.path;
       if(expanded.has(path))expanded.delete(path);else expanded.add(path);
+      if(expanded.has(path)&&evaluated.get(u.key).squads?.some(s=>s.path===path)){
+        squadPath=path;lookup=null;openRules.clear();renderSheet();$("#sheet").scrollTop=0;
+      }
       renderArmy();break;
     }
     case "toggle":case "minus":case "plus":editQty(b,action==="toggle"?action:action==="minus"?-1:1);break;
