@@ -21,6 +21,7 @@ const shapes = {
   check:"M3 13l6 6L21 5", warning:"M12 2 1 21h22zM12 9v5m0 3v.5", info:"M22 12a10 10 0 1 1-20 0 10 10 0 1 1 20 0ZM12 11v6m0-10v.5",
   print:"M6 9V3h12v6M6 17H2V9h20v8h-4M6 14h12v7H6z",
   eye:"M1 12Q12-4 23 12 12 28 1 12ZM16 12a4 4 0 1 1-8 0 4 4 0 1 1 8 0Z",
+  offline:"M6 18a5 5 0 0 1-1-9.9A7 7 0 0 1 18.6 9a4.5 4.5 0 0 1 .4 9M12 10v11m-4-4 4 4 4-4",
 };
 function icon(name) {
   return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${shapes[name] || shapes.shield}"/></svg>`;

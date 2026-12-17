@@ -1,12 +1,22 @@
 # Armies of Heresy
 
+[**Open the army builder in your browser**](https://jffrsntaylor.github.io/Armies-of-Heresy/)
+
 Build an army, equip its units and look up rules on one screen. Armies of Heresy is an unofficial offline roster builder for **The Horus Heresy (2nd Edition)**, **Warhammer 40,000 (5th Edition)** and **Warhammer: The Old World**.
 
 ![Space Marines example showing the unit catalogue, army roster and Tactical Squad reference sheet](assets/roster-preview.png)
 
-Choose a faction, mix in allies, track points and export a printable list. Your rosters stay in your browser. You can also search your own 40K 5th Edition PDFs alongside the catalogue.
+Choose a faction, mix in allies, track points and export a printable list. Your rosters stay in your browser. The local desktop version also supports a private 40K 5th Edition PDF library.
 
-## Open the app
+## Play offline on a tablet or laptop
+
+1. Open the [hosted app](https://jffrsntaylor.github.io/Armies-of-Heresy/) once while connected. Start building immediately. There is no setup or account.
+2. Select the cloud icon in the header to check progress. Wait for **Ready offline** before disconnecting. Bookmark the page and reopen it in the same browser. If a connection drops, reconnect and choose **Retry offline setup**.
+3. For a home screen shortcut on iPad, open the site in Safari and use **Share → Add to Home Screen**. In Chrome or Edge, use the browser's install option if available. Open the shortcut online once and check for **Ready offline** in that window.
+
+The app stores its files and community references on this device. Private browsing, clearing site data or low storage can remove them. Use **Export → Save roster JSON** and **My rosters → Import roster JSON** to back up lists or move them between the website, a shortcut and a local copy. These can have separate storage. There is no cloud sync.
+
+## Optional local desktop setup
 
 On Windows, double-click **Start.cmd**. On a new checkout this uses Python 3.10 or newer and an internet connection to prepare the catalogues. Once built, open **index.html** directly in Chrome or Edge, even offline. All fonts and illustrations are local.
 
@@ -26,6 +36,8 @@ For manual setup, run `python prepare.py` from this folder, then open `index.htm
 Select **40K · 5th** and choose Imperium, Chaos or Xenos. The first visit opens a Space Marines example. Open a unit's **Wargear** and expand a weapon to see its profile. Recognised weapon types such as Rapid Fire and Gauss expand in place. Quick reference searches the full edition. Results include variants from different armies, with the active army prioritised.
 
 ### Optional personal PDF library on Windows
+
+Use this with the local desktop copy only. The public website has no personal book library or PDF upload.
 
 The catalogue works independently of this step. To add your own books, put the PDFs together in one folder. The indexer recognises `Rulebook 5th.pdf`, `Codex - Space Marines - 2008.pdf`, `Codex - Grey Knights 5th.pdf` and similar filenames. Use the army names in `index_books.py`. The indexer uses Windows English OCR for scans. This setup was tested with Python 3.12.
 
@@ -51,10 +63,14 @@ The app calculates points and implements common defaults, swaps, min/max choices
 
 ## Sharing the project
 
-Share the source, original artwork, tests and font licenses. Keep **data/**, **.cache/**, PDFs, screenshots of books and personal roster exports local. Generated folders and PDFs are excluded by `.gitignore`. A fresh clone runs the catalogue importer on first setup. A static host serving the repository alone would lack the generated data. This project makes no claim to the names, game rules or catalogue contents. It is unaffiliated with Games Workshop.
+Share the source, original artwork, tests and font licenses. Keep **data/**, **.cache/**, PDFs, screenshots of books and personal roster exports local. Generated folders and PDFs are excluded by `.gitignore`. This project makes no claim to the names, game rules or catalogue contents. It is unaffiliated with Games Workshop.
+
+GitHub Actions builds the Pages site on pushes to `main`. The build runs `python publish.py` against pinned community sources, checks the output and deploys only `dist/site/`. It never copies the desktop `data/` directory. The hosted app contains structured roster data and reference locations. The browser fetches the community descriptions directly from the pinned files on raw.githubusercontent.com, verifies their SHA-256 hashes and saves them for offline access. No roster contents are sent in those requests.
 
 The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided with their SIL Open Font License notices.
 
 ## Checks
 
 After catalogue setup, run `node --test tests/rosters.cjs` with Node 20 or newer to verify every starting entry and a selection of model, equipment, search and pricing cases. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
+
+For the web version run `python publish.py`, `node --test tests/public.cjs` and `node tests/pages.cjs`. The last test serves the public folder on localhost, loads the references in Chrome and reopens the app offline. Set `PAGES_URL` to test a deployed copy.

@@ -356,6 +356,33 @@ body[data-game=fifth]{--bg:#131820;--shade:#1c2637;--line:#474955;--red:#2f5083;
   nav button{font-size:clamp(9px,2.75vw,12px);padding-inline:2px}
   nav button:nth-child(2){flex:.65}
 }
+#offline{position:relative;white-space:nowrap}
+#offline:after{content:"";position:absolute;top:4px;left:18px;border:2px solid var(--bg);background:var(--gold);width:7px;height:7px;border-radius:50%}
+#offline[data-status=ready]:after{background:#85cf9a}
+#offline[data-status=partial]:after{background:#ed8256}
+#offline-report{margin-bottom:16px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+#offline-report>strong{font-size:18px;color:var(--gold2)}
+.save-row{display:grid;grid-template-columns:1fr auto;gap:4px 10px;align-items:center;margin:13px 0}
+.save-row label{margin:0;font-size:15px}
+.save-row progress{grid-column:1/-1;width:100%;height:8px;accent-color:var(--gold);background:#0d0d10;border:0}
+.save-row progress::-webkit-progress-bar{background:#0d0d10}
+.save-row progress::-webkit-progress-value{background:var(--gold)}
+.save-row span{grid-area:1/2;font-size:14px;font-variant-numeric:tabular-nums}
+@media(max-width:1520px){
+  .actions:has(#offline:not([hidden])) button:not(#offline) span{display:none}
+}
+@media(max-width:1220px){
+  #offline span{display:none}
+}
+@media(max-width:430px){
+  header:has(#offline:not([hidden])) .brand img{display:none}
+  header:has(#offline:not([hidden])){padding-inline:8px}
+}
+@media(max-width:360px){
+  header:has(#offline:not([hidden])) .brand{font-size:13px}
+  header:has(#offline:not([hidden])) .actions{gap:0}
+  header:has(#offline:not([hidden])) .actions .primary{padding-inline:3px}
+}
 @media print{
   body{display:block;color:black;overflow:visible;height:auto;background:white}
   body>*:not(#print){display:none!important}

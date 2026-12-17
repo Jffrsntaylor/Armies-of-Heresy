@@ -6,7 +6,6 @@ from pathlib import Path
 import re
 from xml.etree import ElementTree as ET
 
-from library5 import attach_books
 
 IMPERIUM = {
     "Black Templars", "Blood Angels", "Dark Angels", "Grey Knights", "Imperial Guard",
@@ -282,6 +281,4 @@ class Reader:
 
 
 def build(folder: Path):
-    db = Reader(folder).read()
-    attach_books(db, Path(__file__).resolve().parent / "data" / "books")
-    return db
+    return Reader(folder).read()

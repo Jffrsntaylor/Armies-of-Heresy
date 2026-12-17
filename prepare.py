@@ -64,13 +64,15 @@ def check(db):
                     raise ValueError(f"Unknown {key} reference {ref} on {uid}")
 
 
-def compile_data(game: str, local: Path | None = None):
-    folder = local or fetch(game)
+def catalogue(game: str, folder: Path):
     print(f"Compiling {folder.name}...")
     db = importlib.import_module(game).build(folder)
     check(db)
-    db["revision"] = "local" if local else SOURCES[game][1]
-    output = ROOT / "data" / f"{game}.js"
+    db["revision"] = SOURCES[game][1]
+    return db
+
+
+def write_data(game, db, output):
     output.parent.mkdir(exist_ok=True)
     tmp = output.with_suffix(".tmp")
     with tmp.open("w", encoding="utf-8") as f:
@@ -80,6 +82,17 @@ def compile_data(game: str, local: Path | None = None):
     tmp.replace(output)
     print(f"{len(db['factions'])} armies, {sum(len(f['units']) for f in db['factions'])} faction entries, "
           f"{len(db['profiles'])} profiles, {len(db['rules'])} rules. Saved {output.name}.")
+
+
+def compile_data(game: str, local: Path | None = None):
+    db = catalogue(game, local or fetch(game))
+    if local:
+        db["revision"] = "local"
+    if game == "fifth":
+        # Only the local desktop command may attach a personal library.
+        from library5 import attach_books
+        attach_books(db, ROOT / "data" / "books")
+    write_data(game, db, ROOT / "data" / f"{game}.js")
 
 
 if __name__ == "__main__":

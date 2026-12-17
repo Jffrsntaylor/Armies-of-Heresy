@@ -57,21 +57,32 @@ function example() {
   }
   return r;
 }
+const scripts=new Map();
+function loadCatalogue(next) {
+  if(window.catalogues[next])return Promise.resolve(true);
+  if(!scripts.has(next))scripts.set(next,new Promise(resolve=>{
+    const script=document.createElement("script");
+    script.src="data/"+next+".js";
+    script.onload=script.onerror=()=>{
+      scripts.delete(next);
+      resolve(!!window.catalogues[next]);
+    };
+    document.head.append(script);
+  }));
+  return scripts.get(next);
+}
 async function switchGame(next, key=null) {
   const seq=++loadId;
   document.body.dataset.game=next;
   if(!window.catalogues[next]) {
     document.body.classList.add("loading");
-    const ok = await new Promise(resolve=>{
-      let s=document.createElement("script");
-      s.src="data/"+next+".js";
-      s.onload=()=>resolve(!!window.catalogues[next]);
-      s.onerror=()=>resolve(false);
-      document.head.append(s);
-    });
+    if(window.Offline)$("#mast").innerHTML='<div class="setup" role="status"><h1>Opening catalogue…</h1></div>';
+    const ok = await loadCatalogue(next);
     if(seq!==loadId)return;
     if(!ok){
-      $("#mast").innerHTML=`<div class="setup"><h1>Load the catalogue</h1><p>Run <b>Start.cmd</b> or <code>python prepare.py</code> in this folder. Then reload this page.</p></div>`;
+      $("#mast").innerHTML=window.Offline?
+        '<div class="setup"><h1>Catalogue unavailable</h1><p>Reconnect and select the game above to retry.</p></div>':
+        '<div class="setup"><h1>Load the catalogue</h1><p>Run <b>Start.cmd</b> or <code>python prepare.py</code> in this folder. Then reload this page.</p></div>';
       return;
     }
   }
@@ -84,6 +95,17 @@ async function switchGame(next, key=null) {
   if(!chosen) store.lists.push(example());
   openRoster(chosen||store.lists.at(-1));
   document.body.classList.remove("loading");
+  window.Offline?.start(game);
+}
+function refreshDescriptions() {
+  if(!army||document.body.classList.contains("loading"))return;
+  index=null;
+  base.clear();
+  evaluated=new Map(army.units.map(u=>[u.key,Army.evaluate(db,u,army.side)]));
+  const scroll=$("#sheet").scrollTop;
+  renderSheet();
+  $("#sheet").scrollTop=scroll;
+  if(!$("#hits").hidden)suggest();
 }
 function openRoster(r) {
   army=r;
@@ -281,10 +303,10 @@ function renderEditor(u,r) {
     <div class="edit-actions"><button data-action="extra">${icon("plus")}Custom item</button><button data-action="inspect">${icon("eye")}Details</button><button data-action="edit">Done ${icon("check")}</button></div></div>`;
 }
 const isStat=p=>["Model","Unit","Vehicle","Fortification","Knights and Titans","Walker Vehicle","Super-Heavy Walker","Super-Heavy Vehicle"].includes(p.type)&&Object.keys(p.stats).some(k=>/^(M|Move|WS|BS|A|HP|W|T|S|Ld|Armour|Front|Movement)$/i.test(k));
-const textBlock = text=>esc(text||"The catalogue has no description for this entry. Check the corresponding army book.").replaceAll("**","").replace(/\[\[([^\]]+)\]\]/g,"$1").replace(/\n/g,"<br>");
+const textBlock = text=>esc(text||window.Offline?.missing()||"The catalogue has no description for this entry. Check the corresponding army book.").replaceAll("**","").replace(/\[\[([^\]]+)\]\]/g,"$1").replace(/\n/g,"<br>");
 const cite = src=>src?`<p class="source">${esc(src)}</p>`:"";
 function infoRows(p,stats=p.stats) {
-  return `<dl>${Object.entries(stats).filter(([,v])=>v).map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${textBlock(v)}</dd></div>`).join("")}</dl>`+cite(p.source)+weaponTerms(p);
+  return `<dl>${Object.entries(stats).filter(([,v])=>v||v===null).map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${textBlock(v)}</dd></div>`).join("")}</dl>`+cite(p.source)+weaponTerms(p);
 }
 // A weapon's Type column carries several independent rules, often with a shot count.
 let fifthTerms;
