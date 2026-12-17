@@ -1,0 +1,14 @@
+.cache/
+dist/
+data/
+__pycache__/
+*.py[cod]
+.venv/
+node_modules/
+*.army.json
+*.ros
+*.rosz
+.DS_Store
+Thumbs.db
+tmp/
+*.pdf

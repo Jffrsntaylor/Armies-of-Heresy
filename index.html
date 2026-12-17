@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Armies of Heresy</title>
+  <link rel="stylesheet" href="style.css">
+  <link rel="icon" href="assets/seal.svg">
+</head>
+<body>
+  <header>
+    <div class="brand"><img src="assets/seal.svg" alt="">Armies of Heresy</div>
+    <nav id="systems" aria-label="Game system">
+      <button data-game="hh"><i data-icon="helm"></i><span>The Horus Heresy</span></button>
+      <button data-game="fifth" title="Warhammer 40,000 · 5th Edition"><i data-icon="bolt"></i><span>40K · 5th</span></button>
+      <button data-game="tow"><i data-icon="castle"></i><span>The Old World</span></button>
+    </nav>
+    <div class="actions">
+      <button data-action="library" title="Saved rosters"><i data-icon="folder"></i><span>My rosters</span></button>
+      <button data-action="export" title="Export or print"><i data-icon="share"></i><span>Export</span></button>
+      <button class="primary" data-action="new"><i data-icon="plus"></i>New roster</button>
+    </div>
+  </header>
+  <section id="mast" aria-label="Army settings"></section>
+  <div id="mobile" role="navigation" aria-label="Panels">
+    <button data-panel="catalogue">Catalogue</button>
+    <button data-panel="roster">Roster</button>
+    <button data-panel="reference">Reference</button>
+  </div>
+  <main>
+    <section id="catalogue" class="panel">
+      <div class="bar"><i data-icon="swords"></i><h2>Unit catalogue</h2><span id="count"></span></div>
+      <div id="forces"></div>
+      <div class="filter">
+        <label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="Find a unit…" aria-label="Find a unit"></label>
+        <button data-action="filter" aria-label="Filter by role" title="Filter by role"><i data-icon="filter"></i></button>
+      </div>
+      <div id="role-filter"></div>
+      <div id="units" class="scroll"></div>
+    </section>
+    <section id="roster" class="panel">
+      <div class="bar"><i data-icon="scroll"></i><h2>Army roster</h2><span id="unit-count"></span>
+        <div class="tools">
+          <button data-action="undo" title="Undo last change (Ctrl+Z)" aria-label="Undo"><i data-icon="undo"></i></button>
+          <button data-action="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><i data-icon="redo"></i></button>
+          <button data-action="more" title="Roster settings" aria-label="Roster settings"><i data-icon="dots"></i></button>
+        </div>
+      </div>
+      <div id="army" class="scroll"></div>
+    </section>
+    <aside id="reference">
+      <section id="sheet" class="paper scroll" aria-label="Unit and rule details"></section>
+      <section id="lookup" class="panel">
+        <div class="lookup-head"><i data-icon="book"></i><h2>Quick reference</h2><button id="library-button" hidden data-action="books" title="Search personal library">Books</button><kbd>/</kbd></div>
+        <label class="search"><i data-icon="search"></i><input id="look" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hits" autocomplete="off" placeholder="Search rules, units, equipment…" aria-label="Search all references"></label>
+        <div id="hits" role="listbox" class="scroll" hidden></div>
+      </section>
+    </aside>
+  </main>
+  <div id="toast" role="status" hidden></div>
+  <dialog id="reader" aria-label="Personal reference library"></dialog>
+  <dialog id="modal"></dialog>
+  <input type="file" id="import" accept=".json" hidden>
+  <article id="print"></article>
+  <script src="engine.js"></script>
+  <script src="icons.js"></script>
+  <script src="reader.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
