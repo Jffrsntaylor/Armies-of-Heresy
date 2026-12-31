@@ -140,7 +140,7 @@ const BattleUnits = (() => {
         const isVehicle=report.profiles.some(vehicle) && !report.profiles.some(p=>Number(p.stats.W)>0);
         const {tracks,gunsByTrack}=tracksFor(db,report,isVehicle);
         const id="b"+(u.key+path).replace(/[^a-zA-Z0-9-]/g,c=>"_"+c.charCodeAt(0)+"_");
-        const entry={id,key:u.key,fid:u.faction,label,group,report,vehicle:isVehicle,
+        const entry={id,key:u.key,slot:path,fid:u.faction,label,group,report,vehicle:isVehicle,
           max:tracks.reduce((sum,t)=>sum+t.count,0),tracks,gunsByTrack};
         // Each vehicle gun can have several firing modes. Losing the mount
         // removes all of them together without touching a matching hull.

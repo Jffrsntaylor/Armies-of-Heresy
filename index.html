@@ -6,6 +6,7 @@
   <title>Armies of Heresy</title>
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="battle.css">
+  <link rel="stylesheet" href="codex.css">
   <link rel="icon" href="assets/seal.svg">
 </head>
 <body>
@@ -94,6 +95,27 @@
   <dialog id="modal"></dialog>
   <input type="file" id="import" accept=".json" hidden>
   <article id="print"></article>
+  <section id="codex" hidden aria-label="Personalised codex">
+    <div id="cd-top">
+      <button data-cd="close" title="Return to the builder"><i data-icon="back"></i><span>Builder</span></button>
+      <h2><i data-icon="book"></i> Personalised codex</h2>
+      <button data-cd="customise"><i data-icon="edit"></i>Customise</button>
+      <button data-cd="print" class="primary"><i data-icon="print"></i>Print<span> or save PDF</span></button>
+    </div>
+    <aside id="cd-options" class="scroll"></aside>
+    <div id="cd-main">
+      <div id="cd-nav">
+        <button data-cd="prev" aria-label="Previous page"><i data-icon="back"></i></button>
+        <select aria-label="Jump to page" id="cd-jump"></select>
+        <button data-cd="next" aria-label="Next page"><i data-icon="next"></i></button>
+        <button data-cd="zoom" title="Change preview size"><i data-icon="search"></i><span>100%</span></button>
+      </div>
+      <div id="cd-info" role="status" hidden></div>
+      <div id="cd-view" tabindex="0" aria-label="Codex pages">
+        <div id="cd-frame"><div id="cd-pages"></div></div>
+      </div>
+    </div>
+  </section>
   <script src="engine.js"></script>
   <script src="validation.js"></script>
   <script src="references.js"></script>
@@ -103,6 +125,10 @@
   <script src="battle-state.js"></script>
   <script src="battle-orders.js"></script>
   <script src="battle.js"></script>
+  <script src="codex-data.js"></script>
+  <script src="codex-rules.js"></script>
+  <script src="codex-layout.js"></script>
+  <script src="codex.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

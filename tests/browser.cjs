@@ -158,6 +158,7 @@ async function run(){
         await click("#close-book");
       }
       await require("./links.cjs")(page);
+      await require("./codex.cjs")(page);
     }
     assert.deepEqual(errors,[]);
     console.log("Browser checks passed");

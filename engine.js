@@ -99,11 +99,11 @@ const Army = (() => {
 
   // Match a complete path component so changing squad 1 never touches 10.
   function replaceInstance(unit,to,from){
-    for(const map of [unit.choices,unit.squadNames]){
+    for(const map of [unit.choices,unit.squadNames,unit.inscriptions]){
       if(!map)continue;
-      const within=(key,path)=>key.startsWith(path+"/") || (map===unit.squadNames&&key===path);
+      const within=(key,path)=>key.startsWith(path+"/") || (map!==unit.choices&&key===path);
       for(const key of Object.keys(map))if(within(key,to))delete map[key];
-      if(from)for(const key of Object.keys(map))if(within(key,from))map[to+key.slice(from.length)]=map[key];
+      if(from)for(const key of Object.keys(map))if(within(key,from))map[to+key.slice(from.length)]=structuredClone(map[key]);
     }
   }
   function editSquad(db,unit,part,duplicate){

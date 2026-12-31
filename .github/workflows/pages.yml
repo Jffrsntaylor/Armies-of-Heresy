@@ -24,7 +24,7 @@ jobs:
       - name: Check the site
         run: |
           for file in dist/site/*.js dist/site/data/*.js; do node --check "$file"; done
-          PUBLIC_BUILD=1 node --test tests/public.cjs tests/validation.cjs tests/loadouts.cjs tests/battle-*.cjs
+          PUBLIC_BUILD=1 node --test tests/public.cjs tests/validation.cjs tests/loadouts.cjs tests/battle-*.cjs tests/codex-data.cjs tests/codex-rules.cjs tests/codex-coverage.cjs
       - uses: actions/upload-pages-artifact@184611a949513b20f61dfa428290541c8711cfdf # v5.0.1
         with:
           path: dist/site

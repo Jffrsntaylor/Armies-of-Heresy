@@ -31,6 +31,19 @@ For manual setup, run `python prepare.py` from this folder, then open `index.htm
 5. The parchment shows the selected profile. Use **Wargear** or **Equipment** to jump to the loadout. Expand a rule or item with **+**. Tap a dotted underline to read a definition. **Back** retraces linked rules and **×** or Escape returns to the same spot on the sheet. Press **/** to search across the active game.
 6. **My rosters** lists saved armies and imports roster JSON. **Export** saves editable JSON, plain text, or a printable list. Browser storage is specific to this browser profile and location. Export JSON backups before moving the folder, changing browsers or clearing browser data.
 
+## Print a personalised codex
+
+Open a roster with at least one unit and choose **Export → Personalised codex**. This works with every army in all three games, including allies. On a phone, tap **Customise** to open the settings.
+
+1. Set the title, commander, motto and introduction. Under **Unit inscriptions**, choose a squad, vehicle or regiment to add a display name and notes. These names appear only in the codex. The app saves the settings with your roster and includes them in roster JSON. Check your notes before sharing a file.
+2. Choose A4 or US Letter. **Low ink** removes illustrations and shaded backgrounds. You can start each unit on its own page or add a blank battle record for scores, casualties and notes.
+3. Select a unit in the contents to jump to its profiles. The small numbers beside equipment, weapon types and rules point to pages in this codex. Choose the running title to return to the contents. Turn off **Include linked definitions** for a shorter appendix, or turn off the appendix for just the roster and cards.
+4. Choose **Print or save PDF**. Match the paper size in the print dialog, disable browser headers and footers and select a printer or **Save as PDF**. **Export → Print simple roster** is still available.
+
+The cards use the selected loadouts and points from the builder. A Guard platoon can fill several cards, with the command squad, individual squads, Conscripts and transports showing their own equipment. Officer orders depend on the officers in the roster. Profile quantities can include mounts and command upgrades. A spell list describes the spells available to a caster.
+
+The appendix uses catalogue descriptions and labelled play summaries. It leaves private scans and OCR out of the document. Wait for **Ready offline** to finish loading community descriptions on the web. Missing definitions are flagged. Entries such as army options and off-table strikes can lack a model profile. The preview uses existing illustrations for the game and broad unit types.
+
 ## Battle mode
 
 Open a roster with at least one unit and select **Battle mode** above the list. Set the first player and optionally enter the opponent and mission. The app keeps a copy of the army you fielded. You can return to **Builder**, change the list and **Resume battle** with the original force intact.
@@ -103,5 +116,7 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 ## Checks
 
 After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts.cjs tests/validation.cjs tests/battle-units.cjs tests/battle-state.cjs tests/battle-orders.cjs` with Node 20 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters, army checks and battle tracking. This also reports unresolved supplement references. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
+
+For the codex, run `node --test tests/codex-data.cjs tests/codex-rules.cjs tests/codex-coverage.cjs`. With Playwright, `node tests/codex-layout.cjs` lays out every default unit on both paper sizes and checks for overflow. `node tests/codex.cjs` saves three illustrated examples, their editable roster files and a low-ink example in `dist/`. The examples use fictional campaign details.
 
 For the web version run `python publish.py`, `node --test tests/public.cjs` and `node tests/pages.cjs`. The last test serves the public folder on localhost, loads the references in Chrome and reopens the app offline. Set `PAGES_URL` to test a deployed copy.

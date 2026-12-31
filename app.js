@@ -106,6 +106,7 @@ function refreshDescriptions() {
   base.clear();
   evaluateRoster();
   if(Battle.active())Battle.refresh();
+  if(Codex.active())Codex.refresh();
   const scroll=$("#sheet").scrollTop;
   renderSheet();
   $("#sheet").scrollTop=scroll;
@@ -143,16 +144,23 @@ function setPanel(name){
   tab=name;document.body.dataset.panel=tab;
   for(const b of $$("[data-panel]"))if(b.tagName==="BUTTON")b.setAttribute("aria-pressed",String(b.dataset.panel===tab));
 }
-function change(fn) {
+function recordChange() {
   undo.push(JSON.stringify(army));
   if(undo.length>60)undo.shift();
   redo=[];
+  $('[data-action="undo"]').disabled=false;
+  $('[data-action="redo"]').disabled=true;
+}
+function change(fn) {
+  recordChange();
   fn(); save(); render();
 }
 function restore(from,to){
   if(!from.length)return;
   to.push(JSON.stringify(army));
-  Object.assign(army,JSON.parse(from.pop()));
+  const previous=JSON.parse(from.pop());
+  if(!previous.codex)delete army.codex;
+  Object.assign(army,previous);
   if(!army.forces.includes(faction)) {faction=army.forces[0];resetCatalogue();}
   if(!getUnit(active)){clearSelection();active=army.units[0]?.key;}
   save(); render();
@@ -761,9 +769,11 @@ async function importFile(file){
       raw.forces.length>2||raw.forces.some(fid=>!getFaction(fid))||new Set(raw.forces).size!==raw.forces.length||raw.units.length>1000)throw Error();
     const copy=roster(String(raw.name).slice(0,70)+" (imported)",raw.side,raw.forces[0],Army.number(raw.limit,1,999999));
     copy.forces=raw.forces;
+    if(raw.codex)copy.codex=Codex.preferences(raw.codex);
     for(const item of raw.units) {
       if(!raw.forces.includes(item.faction)||!getFaction(item.faction).units.includes(item.id))throw Error();
       const u=unit(item.faction,item.id);
+      if(item.inscriptions)u.inscriptions=Codex.inscriptions(item.inscriptions);
       if(item.loadoutVersion!==2)delete u.loadoutVersion;
       for(const [path,q] of Object.entries(item.choices)){
         if(!Number.isInteger(q)||!Army.validPath(db,u,path))throw Error();
@@ -880,7 +890,10 @@ function handle(action,b) {
     case "clear":dialog("Clear units?","<p>Remove all units from this roster? You can undo this change.</p>","Clear units",()=>{
       modal.close();change(()=>{clearSelection();army.units=[];setPanel("catalogue");});
     });break;
-    case "export":dialog("Export roster",menuButton("json","share","Save roster JSON")+menuButton("text","scroll","Save plain text")+menuButton("print","print","Print or save PDF"));break;
+    case "export":dialog("Export roster",menuButton("codex","book","Personalised codex",attr(!army.units.length,"disabled"))+
+      (!army.units.length?"<p>Add a unit to create your codex.</p>":"")+
+      menuButton("json","share","Save roster JSON")+menuButton("text","scroll","Save plain text")+menuButton("print","print","Print simple roster"));break;
+    case "codex":modal.close();Codex.open();break;
     case "json":download(".army.json",JSON.stringify({format:"armies/v1",...army},null,2));break;
     case "text":download(".txt",exportText());break;
     case "print":modal.close();$("#print").textContent=exportText();window.print();break;
@@ -942,6 +955,7 @@ function handle(action,b) {
 }
 
 document.addEventListener("click",e=>{
+  if(Codex.active())return;
   if(!e.target.closest("#lookup"))hideHits();
   const b=e.target.closest("button");if(!b)return;
   const d=b.dataset;
@@ -1001,6 +1015,7 @@ document.addEventListener("change",e=>{
   if(e.target.id==="role"){filter=e.target.value;renderCatalogue();$("#units").scrollTop=0;}
 });
 document.addEventListener("keydown",e=>{
+  if(Codex.active())return;
   if(modal.open||definition.open||$("#reader").open||!army||e.target.matches("input,select,textarea"))return;
   if(e.key==="/"){e.preventDefault();setPanel("reference");$("#look").focus();$("#look").select();}
   if((e.ctrlKey||e.metaKey)&&["z","y"].includes(e.key.toLowerCase())){
