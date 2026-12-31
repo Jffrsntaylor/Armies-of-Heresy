@@ -56,7 +56,8 @@ const CampaignLive=(()=>{
     remember("device."+room,device);
     const key=cryptKey(secret);
     let meta,queued,paused=false,busy=false,writing=false,stopped=false,timer,retry=0,online=false,force=false;
-    const info=()=>({code,...meta,online,sending:!!queued||writing});
+    let base,entries,ready,invalid;
+    const info=()=>({code,...meta,online,sending:!!queued||writing||paused,ready,invalid,original:base?.state});
     async function send(op,extra={}){
       const controller=new AbortController(),watch=setTimeout(()=>controller.abort(),10500);
       try{
@@ -65,13 +66,50 @@ const CampaignLive=(()=>{
         const result=await r.json();
         if(r.ok&&(Number.isSafeInteger(result.rev)||op==="close"&&result.closed))return result;
         if(result.error==="closed")throw failure("The room was closed or expired. Your last local copy is still available.","closed");
+        if(result.error==="waiting")throw failure("Wait for every seated friend to confirm their army.","waiting");
         if(result.error==="changed"||result.error==="forbidden")
           throw failure("Another device took that action or seat first. Getting the latest map.","conflict");
         throw Error("Invalid room response");
       }catch(e){if(e.kind)throw e;throw failure("Cannot reach the live room. Check your connection and try again.","network");}
       finally{clearTimeout(watch);}
     }
-    const diff=(a,b)=>!a||a.write!==b.write||a.seat!==b.seat||String(a.taken)!==String(b.taken);
+    // The room keeps the original deployment immutable until launch. Only a
+    // seat's owner can change its encrypted contribution. Decode the initial
+    // map and each contribution independently, then rebuild from catalogue IDs.
+    async function decode(next,snapshot){
+      if(!next.lobby){
+        const data=await unseal(await key,room,next.rev,snapshot);
+        hooks.validate(data);
+        base=entries=invalid=ready=undefined;
+        return data;
+      }
+      if(!base){
+        const original=await unseal(await key,room,1,snapshot.base);
+        hooks.validate(original);
+        if(original.encounter||original.state.players.length!==next.taken.length)throw Error("Invalid lobby.");
+        base=original;
+      }
+      const choices=next.taken.map(()=>null),bad=next.taken.map(()=>false);
+      let state=base.state;
+      for(const [i,item] of snapshot.entries.entries()){
+        if(!item)continue;
+        try{
+          const pick=await unseal(await key,room,"army."+i+"."+item.rev,item.payload);
+          if(!pick||(!pick.roster&&pick.keep!==true))throw Error("Invalid roster.");
+          choices[i]=pick;
+          const proposed=hooks.muster(base.state,choices);
+          hooks.validate({...base,state:proposed});
+          state=proposed;
+        }catch{
+          // A bad submission must never prevent the host freeing its seat.
+          choices[i]=null;bad[i]=true;
+        }
+      }
+      entries=choices;invalid=bad;
+      ready=choices.map((choice,i)=>!bad[i]&&(i===next.host||!!choice));
+      return {...base,state};
+    }
+    const diff=(a,b)=>!a||a.write!==b.write||a.seat!==b.seat||a.lobby!==b.lobby||String(a.taken)!==String(b.taken);
     function schedule(ms){
       clearTimeout(timer);
       if(stopped||paused)return;
@@ -121,9 +159,10 @@ const CampaignLive=(()=>{
           const {snapshot,...next}=result;
           const changed=diff(meta,next);
           if(snapshot){
-            const data=await unseal(await key,room,next.rev,snapshot);
+            let data;
+            try{data=await decode(next,snapshot);}
+            catch{throw failure("This campaign requires a newer app or different catalogue.","invalid");}
             if(stopped)return;
-            try{hooks.validate(data);}catch{throw failure("This campaign requires a newer app or different catalogue.","invalid");}
             if(queued)hooks.warn("A newer order arrived. This device has resynchronised.");
             queued=null;meta=next;online=true;force=false;
             hooks.receive(data);
@@ -143,34 +182,80 @@ const CampaignLive=(()=>{
         schedule(retry?Math.min(15000,1000*2**retry):undefined);
       }
     }
-    async function start(data,seat){
+    async function start(data,seat,lobby=false){
       if(data){
         const snapshot=await seal(await key,room,1,data);
-        meta=await send("create",{seat,count:data.state.players.length,snapshot,...publicFields(data)});
+        meta=await send("create",{seat,count:data.state.players.length,snapshot,lobby,...publicFields(data)});
+        if(lobby){
+          if(!meta.lobby)throw Error("Campaign setup is unavailable. Please try again.");
+          base=structuredClone(data);
+          entries=meta.taken.map(()=>null);invalid=entries.map(()=>false);ready=entries.map((_,i)=>i===seat);
+        }
       }else{
         const result=await send("read");
-        data=await unseal(await key,room,result.rev,result.snapshot);
-        hooks.validate(data);
+        data=await decode(result,result.snapshot);
         delete result.snapshot;meta=result;
       }
       online=true;listen();return data;
     }
-    async function manage(op,seat){
+    async function manage(op,seat,data){
       if(queued||writing||paused)throw Error("Wait for the current order to finish saving.");
       paused=true;
+      const requested=meta.rev,wasLobby=meta.lobby;
       try{
         while(busy)await new Promise(r=>setTimeout(r,40));
         if(stopped||queued)throw Error("Please reopen the live room.");
-        const result=await send(op,{seat});
-        if(op==="close"){stop();hooks.closed("Live room closed. The invitation no longer works.");return;}
-        meta=result;online=true;hooks.access();
+        for(let attempt=0;attempt<3;attempt++){
+          if(stopped||meta.lobby!==wasLobby)throw Error("Campaign setup has changed.");
+          const extra={seat};
+          if(op==="muster"){
+            if(!meta.lobby||meta.seat!==seat||seat<0)throw Error("Claim an army before choosing a list.");
+            const choices=entries.slice();choices[seat]=data;
+            const proposal={...base,state:hooks.muster(base.state,choices)};
+            hooks.validate(proposal);
+            if(encoder.encode(JSON.stringify(proposal)).length>524000)throw Error("This room is too large. Choose a smaller army.");
+            extra.payload=await seal(await key,room,"army."+seat+"."+(meta.rev+1),data);
+            if(extra.payload.length>250000)throw Error("This army is too large for a live room.");
+          }else if(op==="launch"){
+            if(!meta.lobby||!meta.owner||meta.rev!==requested)throw Error("Review the latest armies before starting.");
+            hooks.validate(data);
+            Object.assign(extra,publicFields(data),{snapshot:await seal(await key,room,meta.rev+1,data)});
+          }
+          let result;
+          try{result=await send(op,extra);}
+          catch(error){
+            // Simultaneous picks for different armies are independent.
+            // Rebase that one seat only. Never retry a launch automatically.
+            if(error.kind!=="conflict"||!wasLobby)throw error;
+            const {snapshot,...next}=await send("read",{rev:0});
+            const previous=meta.rev,oldPick=entries?.[seat];
+            const updated=await decode(next,snapshot);
+            if(stopped)return;
+            meta=next;online=true;hooks.receive(updated);
+            const free=op==="claim"&&!next.taken[seat]&&next.seat<0;
+            const unchanged=op==="muster"&&next.seat===seat&&JSON.stringify(oldPick)===JSON.stringify(entries?.[seat]);
+            if(next.lobby&&next.rev>previous&&(free||unchanged)&&attempt<2)continue;
+            throw error;
+          }
+          if(stopped)return;
+          if(op==="close"){stop();hooks.closed("Live room closed. The invitation no longer works.");return;}
+          const {snapshot,...next}=result;
+          const update=snapshot?await decode(next,snapshot):null;
+          if(stopped)return;
+          if(op==="launch")base=entries=invalid=ready=undefined;
+          meta=next;online=true;
+          if(update)hooks.receive(update);
+          else if(op==="launch")hooks.receive(data);
+          else hooks.access();
+          return;
+        }
       }catch(e){
         if(e.kind==="closed")markFailure(e);
         throw e;
-      }finally{paused=false;wake();}
+      }finally{paused=false;if(!stopped){if(wasLobby)hooks.access();wake();}}
     }
     function publish(data){
-      if(stopped||!meta)return;
+      if(stopped||!meta||meta.lobby)return;
       queued=structuredClone(data);hooks.status();
       if(!busy)schedule(20);
     }

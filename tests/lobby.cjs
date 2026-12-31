@@ -1,0 +1,193 @@
+"use strict";
+// Opt-in live integration test. Each profile starts empty, uses only fictional
+// test rosters and leaves the temporary room closed, even on a failed check.
+const assert=require("node:assert/strict");
+const {pathToFileURL}=require("node:url");
+const {resolve}=require("node:path");
+const base=process.env.PAGES_URL;
+const entry=base?new URL("campaign.html",base).href:pathToFileURL(resolve("index.html")).href;
+const endpoint="https://armies-of-heresy-rooms.elegantstoat64.chatgpt.site/v1";
+const act=(p,a)=>p.locator('[data-cp="'+a+'"]:visible').first().click();
+const submit=p=>p.click("#cp-dialog[open] [type=submit]");
+const seat='.cp-lobby-seat[data-seat="1"]';
+const taken=seat+'[data-taken="true"]';
+const ready=taken+'[data-ready="true"]';
+const rosterStore=p=>p.evaluate(()=>JSON.parse(localStorage["armies-of-heresy.v1"]));
+const state=p=>p.evaluate(()=>{
+  const prefix="armies-of-heresy.campaign.v1.";
+  return JSON.parse(localStorage[prefix+sessionStorage[prefix+"open.id"]]).state;
+});
+const fit=async p=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll(
+  "#campaign,#cp-home,#cp-layout,#cp-panel,#cp-foot,.cp-lobby,.cp-lobby-seat,#cp-dialog[open],#cp-dialog[open] .cp-content,#cp-army-preview")]
+  .filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>x.id||x.className)),[]);
+const unavailable=async(p,actions)=>{
+  for(const a of actions)assert.equal(await p.locator('[data-cp="'+a+'"]:visible:enabled').count(),0,a);
+};
+const file=roster=>({name:"column.army.json",mimeType:"application/json",
+  buffer:Buffer.from(JSON.stringify({format:"armies/v1",...roster}))});
+const privateData=/PRIVATE-|Each brass stud|Bastonne’s Sappers|"(codex|inscriptions|profiles|books|pages)":/;
+
+async function editArmy(p,example){
+  await p.click("#cp-panel [data-cp=build-roster]");
+  await p.waitForSelector("[data-action=return-lobby]");
+  for(const name of ["PRIVATE-Unselected",example.name]){
+    await p.setInputFiles("#import",file({...example,name}));
+    await p.locator("h1").filter({hasText:name+" (imported)"}).waitFor();
+  }
+  await p.locator("#army .card [data-action=edit]").first().click();
+  await p.click("[data-action=extra]");
+  await p.fill("#modal [name=name]","Karsk signal pennant");
+  await p.fill("#modal [name=cost]","9");
+  await p.click("#modal [type=submit]");
+  const store=await rosterStore(p),list=store.lists.find(r=>r.key===store.current.fifth);
+  assert.equal(list.codex.notes,example.codex.notes);
+  assert.equal(list.units[2].inscriptions[""].comment,example.units[2].inscriptions[""].comment);
+  assert.equal(list.units[0].extras[0].cost,9);
+  const points=await p.innerText(".budget b");
+  await p.click("[data-action=return-lobby]");
+  await p.waitForSelector(taken);
+  return {store,list,points};
+}
+
+async function main(){
+  const b=await require("playwright").chromium.launch({channel:process.env.CHANNEL||"chrome",headless:true});
+  let host,room,device,closed=false;
+  const requests=[],errors=[];
+  try{
+    const profile=async(width,height)=>{
+      const p=await b.newPage({viewport:{width,height},hasTouch:width<1000,isMobile:width<1000});
+      p.setDefaultTimeout(22000);
+      p.on("pageerror",e=>errors.push(e.message));
+      p.on("request",r=>{if(r.url()===endpoint)requests.push(r.postData());});
+      return p;
+    };
+    host=await profile(1280,820);
+    const guest=await profile(320,740),watcher=await profile(820,1180);
+    const home=async(p,edition)=>{
+      await p.goto(entry+"?campaign="+edition,{waitUntil:"commit"});
+      await p.waitForSelector("#cp-home [data-cp=new]",{timeout:95000});
+      assert.equal(await p.inputValue("#cp-home [name=cp-edition]"),edition);
+      await fit(p);
+    };
+    await Promise.all([home(host,"fifth"),home(guest,"hh")]);
+    // The Pages run works without generated catalogues on the test machine.
+    const example=require("./codex-examples.cjs")(JSON.parse(await host.evaluate(()=>JSON.stringify(db))),"fifth");
+    example.codex.notes="PRIVATE-Command journal";
+    const hostStore=await rosterStore(host);
+    await act(host,"new");
+    const title='#campaign [name="name"]';
+    await host.fill(title,"Karsk Watch");await host.locator(title).blur();
+    await act(host,"exit");await host.click("#campaign-open");
+    await act(host,"continue-draft");
+    assert.equal(await host.inputValue(title),"Karsk Watch");
+    await act(host,"share-room");await submit(host);
+    await host.waitForSelector("#cp-invite");
+    const invite=new URL(await host.inputValue("#cp-invite"));
+    const [id,secret]=invite.hash.slice(6).split(".");
+    room=id;
+    device=await host.evaluate(id=>localStorage["aoh.rooms.v1.device."+id],id);
+    assert(device&&secret?.length===64);
+    await act(host,"dismiss");
+    await host.waitForSelector(".cp-lobby");
+    assert.match(await host.innerText('.cp-lobby-seat[data-seat="0"]'),/Imperial Guard/);
+    await act(guest,"join");
+    await guest.fill('#cp-dialog [name="invite"]',invite.origin+invite.pathname);
+    await submit(guest);
+    await guest.waitForSelector("#cp-error:not(:empty)");
+    await guest.fill('#cp-dialog [name="invite"]',invite.href);
+    await submit(guest);
+    await guest.click('#cp-panel [data-cp=claim][data-v="1"]');
+    assert.equal(await guest.getAttribute("body","data-game"),"fifth");
+    await host.waitForSelector(taken+'[data-ready="false"]');
+    await unavailable(host,["launch-room","end","move"]);
+    await unavailable(guest,["launch-room","end","move"]);
+    await watcher.goto(base?invite.href:entry+invite.search+invite.hash,{waitUntil:"commit"});
+    await watcher.waitForSelector(taken,{timeout:95000});
+    assert(!new URL(watcher.url()).hash);
+    await unavailable(watcher,["claim","release","pick-army","build-roster","launch-room","end","move"]);
+    await Promise.all([host,guest,watcher].map(fit));
+    console.log("Guard draft restored, invitation pasted on phone, tablet watching and launch held for an unready player.");
+
+    const {store,list,points}=await editArmy(guest,example);
+    await guest.click("#cp-panel [data-cp=pick-army]");
+    assert(!(await guest.locator("#cp-army-choice option").allTextContents()).includes(store.lists.find(r=>r.game==="hh").name));
+    await guest.setInputFiles("#cp-army-file",file({...example,game:"hh"}));
+    await guest.waitForSelector("#cp-error:not(:empty)");
+    assert(await guest.isDisabled("#cp-dialog [type=submit]"));
+    await guest.setInputFiles("#cp-army-file",file({...example,name:"PRIVATE-Preview file"}));
+    await guest.locator("#cp-army-preview").filter({hasText:"PRIVATE-Preview file"}).waitFor();
+    assert.equal(await guest.inputValue("#cp-army-choice"),"file");
+    await fit(guest);
+    await guest.selectOption("#cp-army-choice",{label:list.name});
+    assert((await guest.innerText("#cp-army-preview")).includes(points));
+    await fit(guest);
+    assert(!requests.some(r=>JSON.parse(r).op==="muster"),"Picking or previewing shared an army without confirmation");
+    // Both commanders can choose armies without taking turns. Neither
+    // submission should overwrite the other, even at the same revision.
+    await host.click("#cp-panel [data-cp=pick-army]");
+    await host.setInputFiles("#cp-army-file",file({...example,name:"Home Guard"}));
+    await host.locator("#cp-army-preview").filter({hasText:"Home Guard"}).waitFor();
+    await Promise.all([submit(host),submit(guest)]);
+    for(const p of [guest,host,watcher]){
+      await p.waitForSelector(ready);
+      await p.locator('.cp-lobby-seat[data-seat="0"]').filter({hasText:"Home Guard"}).waitFor();
+      await p.waitForSelector("#cp-dialog",{state:"hidden"});
+      assert((await p.innerText(ready)).includes(list.name));
+      assert((await p.innerText(ready)).includes(points));
+      await fit(p);
+    }
+    await unavailable(guest,["launch-room","end"]);
+    await unavailable(watcher,["pick-army","launch-room","end"]);
+    await guest.reload();await guest.waitForSelector(ready);
+    await guest.click("#cp-panel [data-cp=pick-army]");
+    assert.match(await guest.innerText("#cp-army-preview"),/Winter Levy/);
+    await act(guest,"dismiss");
+    await act(host,"launch-room");
+    const review=await host.innerText("#cp-dialog");
+    assert(review.includes(list.name)&&review.includes(points));
+    await submit(host);
+    await host.waitForSelector("[data-cp=end]");
+    for(const p of [host,guest,watcher]){
+      await p.waitForSelector(".cp-lobby",{state:"detached"});
+      await unavailable(p,["pick-army","launch-room","build-roster"]);
+      const s=await state(p);
+      assert.equal(s.players[0].roster.name,"Home Guard");
+      const provided=s.players[1].roster;
+      assert.equal(provided.name,list.name);
+      assert.deepEqual(provided.units.map(u=>u.choices),list.units.map(u=>u.choices));
+      assert.deepEqual(provided.units[0].extras,list.units[0].extras);
+      assert.deepEqual(provided.units[1].squadNames,list.units[1].squadNames);
+      assert(s.units.some(u=>u.player==="p1"&&u.name.includes("Winter Levy")&&u.max===20));
+      const save=JSON.stringify(s);
+      assert(!privateData.test(save)&&![secret,id,device].some(key=>save.includes(key)));
+    }
+    console.log("Guest roster confirmed across profiles with platoon names, loadouts and custom item. Private notes stayed local.");
+
+    await act(host,"end");await submit(host);
+    await guest.waitForSelector("[data-cp=end]");
+    await act(guest,"exit");await guest.click("#campaign-open");
+    await guest.reload();
+    await guest.click("#cp-home [data-cp=saved]");
+    assert.match(await guest.innerText("#cp-home .ch-save"),/Commander/);
+    await guest.click("#cp-home [data-cp=load]");
+    await guest.waitForSelector("[data-cp=end]");
+    await unavailable(guest,["pick-army","build-roster","launch-room"]);
+    await act(guest,"end");await submit(guest);
+    await host.waitForSelector("[data-cp=end]");
+    assert.equal((await state(host)).round,2);
+    assert.deepEqual(await rosterStore(host),hostStore);
+    assert.deepEqual(await rosterStore(guest),store);
+    assert(requests.some(r=>JSON.parse(r).op==="muster"));
+    assert(requests.every(r=>!r.includes(secret)&&!privateData.test(r)&&!/Winter Levy|Karsk|Imperial Guard|[.]pdf/i.test(r)));
+    await act(host,"share-room");await act(host,"close-room");await submit(host);
+    await guest.waitForSelector("#cp-dialog[open] h2:text-is('Live play ended')");
+    closed=true;
+    assert.deepEqual(errors,[]);
+    console.log("Host and guest turns, seat recovery, locked lists, builder isolation, room privacy and closure passed.");
+  }finally{
+    if(!closed&&room&&device)await host.evaluate(({endpoint,room,device})=>fetch(endpoint,{
+      method:"POST",body:JSON.stringify({op:"close",room,device})}),{endpoint,room,device}).catch(()=>{});
+    await b.close();
+  }
+}
+main().catch(e=>{console.error(String(e.stack||e).replace(/[a-f0-9]{64}/gi,"[redacted]"));process.exitCode=1;});

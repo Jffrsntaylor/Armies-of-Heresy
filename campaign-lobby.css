@@ -1,0 +1,52 @@
+/* Live room assembly and local army preview */
+.cp-lobby,.cl-picker{font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
+.cl-title,.cl-meta,.cl-title>span,.cl-status,.cl-sources,.cl-privacy,.cl-units li{display:flex;align-items:center;gap:8px}
+.cl-title,.cl-meta,.cl-units li{justify-content:space-between}
+.cl-title{padding-bottom:10px;border-bottom:1px solid var(--rim);flex-wrap:wrap}
+.cp-lobby .cl-title h2{font-size:clamp(19px,2vw,23px);margin:0;color:#ffefcf;letter-spacing:-.02em}
+.cl-title>span,.cl-status,.cl-meta{font:700 12px/1.3 Source,sans-serif;letter-spacing:1.4px;text-transform:uppercase}
+.cl-title>span,.cl-status{gap:5px;letter-spacing:.7px;color:var(--gold)}
+.cp-lobby p.cl-guidance{color:#e2dbcc;font-size:15px;margin:12px 0 14px}
+.cp-lobby-seat,#cp-army-preview{position:relative;padding:12px 14px;border:1px solid #a691724d;border-inline-start:3px solid var(--team);background:linear-gradient(112deg,#1f2731,#0d121c);margin-bottom:10px}
+.cp-lobby-seat.cl-mine{background:linear-gradient(110deg,color-mix(in srgb,var(--team) 14%,#19212e),#101620)}
+.cp-lobby-seat .cl-meta{color:var(--subtle);flex-wrap:wrap}
+.cp-lobby-seat[data-ready=true] .cl-status{color:#90e1bc}
+.cp-lobby-seat[data-taken=false] .cl-status{color:#a7d8ff}
+.cp-lobby-seat[data-invalid=true] .cl-status{color:#ffac95}
+.cp-lobby-seat h3,#cp-army-preview h3{font-size:18px;margin:7px 0 3px;line-height:1.26;color:#fff0cc}
+.cp-lobby-seat small,#cp-army-preview small{display:block;color:#cec6b8}
+.cl-count{font-size:15px;color:#dad5cb;margin-top:5px}
+.cl-count b{color:#fff0ce}
+.cp-lobby-seat .cp-row{margin:11px 0 0}
+.cp-lobby>.cp-row{margin:15px 0 0}
+#cp-panel .cp-lobby button,#cp-dialog .cl-sources button{min-height:44px;font-size:15px;padding-inline:9px;gap:6px}
+#cp-panel .cp-lobby .cl-release{background:transparent;border-color:var(--rim);color:var(--subtle)}
+#cp-panel .cp-lobby .cl-release:hover{border-color:#eb907b;color:#ffcaba}
+#cp-panel .cp-lobby button:focus-visible,#cp-dialog .cl-picker :focus-visible,.cl-file:focus-within{outline:2px solid var(--gold2);outline-offset:2px}
+
+.cl-picker>.cl-meta{color:var(--gold);font-size:12px}
+#cp-dialog .cl-picker select{height:44px;text-overflow:ellipsis;min-width:0;max-width:100%}
+.cl-sources{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+#cp-dialog .cl-picker .cl-file{position:relative;flex-direction:row;justify-content:center;align-items:center;gap:6px;border:1px solid var(--brass);border-radius:2px;min-height:44px;margin:0;padding:7px;background:#070c1480;font:600 15px Source,sans-serif;cursor:pointer}
+#cp-dialog .cl-picker .cl-file:hover{background-color:#a179402e}
+#cp-dialog .cl-file input{position:absolute;inset:0;height:100%;width:100%;padding:0;border:0;opacity:0;cursor:pointer}
+.cl-picker p.cp-muted,.cl-picker p.cl-privacy{font-size:14px;line-height:1.32}
+.cl-picker p.cl-privacy{color:#cfccbf;align-items:start;margin-bottom:0}
+.cl-privacy .icon{margin-top:2px;color:var(--gold)}
+#cp-army-preview{margin:14px 0 0}
+#cp-army-preview:empty{display:none}
+#cp-army-preview .cl-meta{color:var(--subtle);flex-wrap:wrap}
+#cp-army-preview .cl-meta b{color:var(--glow);letter-spacing:0;text-transform:none;font-size:17px}
+.cl-list-title{font-weight:650;font-size:14px;color:var(--gold);margin:12px 0 3px}
+.cl-units.scroll{list-style:none;margin:0;padding:0;max-height:clamp(160px,28dvh,260px);scrollbar-gutter:stable;scrollbar-color:var(--brass) transparent;overscroll-behavior:auto;border-top:1px solid #91826980}
+.cl-units li{font-size:15px;line-height:1.25;padding:6px 5px 6px 0;border-bottom:1px solid #ffffff14}
+.cl-units b{white-space:nowrap;font-size:14px;color:var(--glow)}
+#cp-dialog:has(.cl-picker) #cp-error{scroll-margin-block:64px 74px}
+@media(max-width:420px){
+  .cp-lobby-seat,#cp-army-preview{padding:10px}
+  .cl-sources{gap:6px}
+  #cp-dialog .cl-picker .cl-file,#cp-dialog .cl-sources button{padding-inline:4px;font-size:14px;gap:4px}
+  #cp-panel .cp-lobby button{font-size:14px;padding-inline:7px}
+  .cp-lobby-seat h3,#cp-army-preview h3{font-size:17px}
+  .cp-lobby button,.cl-picker :is(label,select,button){scroll-margin-block:55px 66px}
+}

@@ -59,7 +59,7 @@ const Campaign=(()=>{
       $("#cp-error").textContent=err.message;$("#cp-error").scrollIntoView({block:"nearest"});
     }else notice(err.message);
   }
-  function allSaves(){
+  function allSaves(allEditions=false){
     const all=new Map();
     try{
       for(let i=0;i<localStorage.length;i++){
@@ -67,11 +67,12 @@ const Campaign=(()=>{
         if(!k.startsWith(prefix))continue;
         try{
           const data=JSON.parse(localStorage.getItem(k));
-          if(data?.format===format&&data.state?.game===game)all.set(k.slice(prefix.length),data);
+          if(data?.format===format&&Object.hasOwn(games,data.state?.game)&&
+            (allEditions||data.state.game===game))all.set(k.slice(prefix.length),data);
         }catch{}
       }
     }catch{}
-    for(const [k,v] of memory)if(v.state.game===game)all.set(k,v);
+    for(const [k,v] of memory)if(allEditions||v.state.game===game)all.set(k,v);
     return [...all].sort((a,b)=>b[1].at-a[1].at);
   }
   function pack(){
@@ -81,16 +82,21 @@ const Campaign=(()=>{
     try{
       if(on)sessionStorage.setItem(activeKey,game);
       else sessionStorage.removeItem(activeKey);
-      if(on&&!draft)sessionStorage.setItem(activeKey+".id",id);
+      if(on&&!draft)sessionStorage.setItem(activeKey+".id",home?"home":id);
       else sessionStorage.removeItem(activeKey+".id");
     }catch{}
   }
   function saveCampaign(){
+    if(home)return;
     if(draft){
       try{sessionStorage.setItem(prefix+"setup."+game,JSON.stringify({s,layout,routes,selected,commander,page}));}catch{}
       return;
     }
     const data=pack();
+    if(live){
+      const info=live.info();
+      data.membership={seat:info.seat,owner:info.owner,lobby:info.lobby};
+    }
     try{localStorage.setItem(prefix+id,JSON.stringify(data));memory.delete(id);}
     catch{
       memory.set(id,structuredClone(data));
@@ -101,6 +107,7 @@ const Campaign=(()=>{
     try{sessionStorage.removeItem(prefix+"setup."+game);}catch{}
   }
   function setup(hot=true){
+    home=false;
     const initial=example();
     const basic=army.name===initial.name&&army.units.length===initial.units.length&&army.forces.length===1&&
       army.units.every((u,i)=>u.id===initial.units[i].id&&!Object.keys(u.choices).length&&!u.extras.length&&!u.inscriptions);
@@ -143,12 +150,14 @@ const Campaign=(()=>{
   }
   // A room uses a separate device binding. Neither invitations nor seat
   // credentials belong in the campaign, its export, or its journal.
-  let live=null,connecting=false,receiving=false;
+  let live=null,connecting=false,receiving=false,home=false,changing=false;
+  const lobby=()=>!!live?.info().lobby;
+  const rosterRoom=CampaignLobby.create({button,option,select,msg,help,flag,team,actionBar,prompt,submit:submitArmy,problem});
   const currentSeat=()=>s.players.findIndex(p=>p.id===s.turn);
   function canEdit(){
     if(!live)return true;
     const a=live.info(),i=currentSeat();
-    return a.online&&a.write&&(a.seat===i||a.owner&&!a.taken[i]);
+    return !a.lobby&&a.online&&a.write&&(a.seat===i||a.owner&&!a.taken[i]);
   }
   function requireTurn(){
     if(!canEdit())fail(live.info().online?"Wait for your turn to issue orders.":"Reconnect to issue orders.");
@@ -173,14 +182,14 @@ const Campaign=(()=>{
     if(!live)return;
     const a=live.info(),mine=s.players[a.seat];
     const status=!a.online?"Reconnecting…":a.sending?"Saving…":"Live";
-    const next=s.winner?"Campaign complete":canEdit()?(mine?.id===s.turn?"Your turn":"Covering "+player(s.turn).name):player(s.turn).name+" in command";
+    const next=a.lobby?"Army setup":s.winner?"Campaign complete":canEdit()?(mine?.id===s.turn?"Your turn":"Covering "+player(s.turn).name):player(s.turn).name+" in command";
     bar.dataset.online=String(a.online);
     bar.textContent=[status,mine?(a.owner?"Host · ":"")+mine.name:"Watching",next].join("  ·  ");
   }
   function refreshAccess(){
     if(!canEdit())plot=null;
     if(live.info().online&&!canEdit())leaveDisplacedBattle();
-    if(active())paint();
+    if(active()){saveCampaign();paint();}
     if(box.open&&$("#cp-invite"))showRoom();
   }
   function leaveDisplacedBattle(){
@@ -192,13 +201,16 @@ const Campaign=(()=>{
   }
   function receive(data){
     const previous=s;
+    const starting=root.classList.contains("cp-mustering")&&!lobby();
     leaveDisplacedBattle();
-    const sharing=box.open&&$("#cp-invite");
-    if(box.open&&!sharing&&box.querySelector("button[type=submit]"))box.close();
+    const sharing=box.open&&$("#cp-invite")&&!starting;
+    const picking=lobby()&&live.info().seat>=0&&$("#cp-army-choice");
+    if(starting||box.open&&!sharing&&!picking&&box.querySelector("button[type=submit]"))box.close();
     s=data.state;encounter=data.encounter||null;plot=null;past=[];future=[];
+    if(starting){page=0;selected=world(data.selected)?.id||player(s.turn).home;notice("Campaign started. "+player(s.turn).name+" has command.");}
     if(!world(selected)||previous.turn!==s.turn&&canEdit())
       selected=world(data.selected)?.id||player(s.turn).home;
-    saveCampaign();paint();
+    saveCampaign();paint(starting);
     if(sharing)showRoom();
     const moved=s.fleets.find(f=>previous.fleets.some(old=>old.id===f.id&&f.world!==old.world));
     if(moved)map?.travel?.(previous.fleets.find(f=>f.id===moved.id).world,moved.world,player(moved.player).color);
@@ -207,19 +219,24 @@ const Campaign=(()=>{
     stopLive();
     try{CampaignLive.bind(id,null);}catch{}
     if(Battle.active()){modal.close();Battle.handle("leave");}
-    box.close();paint();
+    box.close();saveCampaign();paint();
     prompt("Live play ended",help(message)+msg("Your copy is now local. Continue here or export a backup.")+button("dismiss","Return to map","back","",primary));
   }
   function startSharing(){
     if(live){showRoom();return;}
+    const initial=draft?{format,state:initialState(),selected,at:Date.now(),encounter:null}:pack();
+    const setupRoom=!encounter&&CampaignMuster.fresh(initial.state);
     prompt("Invite friends",flag("Live campaign","share")+
+      help(setupRoom?"Open a lobby before the first turn. Each friend can choose a saved army or keep the one you prepared. You start play once everyone is ready.":
+        "Play is underway. Friends can take command of the armies on this map. To bring new lists, create a new campaign.")+
       msg("Anyone with your link can watch, read the campaign journal and take an open army. Only share it with people you trust.")+
-      select("Your army","seat",s.players.map((p,i)=>option(i,p.name,currentSeat())).join(""))+
-      help("Campaign armies, names, orders, notes and battle counters are encrypted on this device before upload. Your books stay here.")+
-      msg("You can play unclaimed armies. Only the active commander enters orders and both sides’ battle results. Strategic undo is off in live rooms. Rooms expire after 30 days without a saved order."),
-      "Create live room",v=>connectRoom(CampaignLive.invite(),+v.seat));
+      flag("Lists shared with the room","shield")+
+      initial.state.players.map(p=>`<div class="cp-line"><b>${team(p)}</b><span>${esc(p.roster.name)}</span></div>`).join("")+
+      select("Your army","seat",s.players.map((p,i)=>option(i,p.name,draft?0:currentSeat())).join(""))+
+      msg("Only this campaign is shared. Armies and journal entries are encrypted here. Your books stay on this device. Rooms expire after 30 days without a saved change."),
+      setupRoom?"Create lobby":"Create live room",v=>connectRoom(CampaignLive.invite(),+v.seat,initial,setupRoom));
   }
-  async function connectRoom(code,seat){
+  async function connectRoom(code,seat,initial,setupRoom=false){
     if(connecting)return;
     beforeSwitch();
     const creating=seat!==undefined;
@@ -228,15 +245,19 @@ const Campaign=(()=>{
     box.querySelector("button").hidden=true;
     let connection;
     try{
-      connection=CampaignLive.connect(code,{validate,receive,access:refreshAccess,status:roomStatus,warn:notice,closed:closedRoom});
-      const data=await connection.start(creating?pack():null,seat);
-      const key=creating?id:CampaignLive.local(code)||uid();
+      connection=CampaignLive.connect(code,{validate,receive,muster:(base,choices)=>CampaignMuster.apply(db,base,choices),
+        access:refreshAccess,status:roomStatus,warn:notice,closed:closedRoom});
+      const data=await connection.start(initial,seat,setupRoom);
+      const key=creating?(id||uid()):CampaignLive.local(code)||uid();
       CampaignLive.bind(key,code);
       stopLive();live=connection;
-      if(!creating)restore(data,key,true);
+      const fromDraft=creating&&draft;
+      restore(data,key,true);
+      if(fromDraft)clearDraft();
       past=[];future=[];
+      home=false;
       saveCampaign();hideHits();mount();
-      if(creating||live.info().seat<0)showRoom();
+      if(creating||!lobby()&&live.info().seat<0)showRoom();
     }catch(err){
       connection?.stop();
       if(live===connection)live=null;
@@ -245,7 +266,7 @@ const Campaign=(()=>{
       if(err.kind==="closed"&&key)try{CampaignLive.bind(key,null);}catch{}
       prompt("Room unavailable",help(err.message)+
         (copy?button("local-copy","Open a separate local copy","folder",key,"cp-wide"):"")+
-        button("dismiss","Go back"),err.kind==="network"?"Retry":"",()=>connectRoom(code,seat));
+        button("dismiss","Go back"),err.kind==="network"?"Retry":"",()=>connectRoom(code,seat,initial,setupRoom));
     }finally{connecting=false;}
   }
   box.addEventListener("cancel",e=>{if(connecting)e.preventDefault();});
@@ -260,12 +281,13 @@ const Campaign=(()=>{
       const state=mine?a.owner?"You · Host":"You":taken?"Taken":locked?"In battle":"Open";
       return `<div class="cp-line cp-seat"><div><b>${team(p)}</b><small>${state}</small></div>${act}</div>`;
     }).join("");
-    prompt("Live room",flag(s.name,"orbit")+
+    prompt(a.lobby?"Invite friends":"Live room",flag(s.name,"orbit")+
       `<label>Private invitation<input id="cp-invite" value="${esc(link)}" readonly></label>`+
       actionBar(button("copy-invite","Copy link","copy","","primary"),navigator.share?button("send-invite","Share…","share"):"")+
       msg("Anyone with this link can watch and claim an open army. Your seat stays in this browser.")+
-      seats+help(a.owner?"You can play for unclaimed armies. Free a seat to hand it to another device.":a.seat<0?"Choose an open army or watch the battle.":"You issue orders on your turn. Leave your army to switch devices.")+
-      button("dismiss",a.seat<0?"Watch campaign":"Return to map","back","",primary)+
+      (a.lobby?help("Friends can claim a seat and bring a list from their browser. The host starts play from the lobby."):
+        seats+help(a.owner?"You can play for unclaimed armies. Free a seat to hand it to another device.":a.seat<0?"Choose an open army or watch the battle.":"You issue orders on your turn. Leave your army to switch devices."))+
+      button("dismiss",a.lobby?"Return to lobby":a.seat<0?"Watch campaign":"Return to map","back","",primary)+
       (a.owner?button("close-room","Close room for everyone","","","cp-wide"):"")+
       msg("Rooms expire after 30 days without an update. Export a campaign file for an offline backup."));
     $("#cp-invite").onclick=e=>e.target.select();
@@ -289,6 +311,70 @@ const Campaign=(()=>{
     try{await room.manage(op,+key);}
     catch(err){if(live===room)problem(err);}
   }
+  async function submitArmy(selection){
+    if(!lobby())fail("This campaign has already started.");
+    const room=live,a=room.info();
+    if(!a.online||a.seat<0)fail("Reconnect and claim an army first.");
+    // Enforce the same sharing boundary for saved and imported lists.
+    const pick=selection.keep?{keep:true}:{roster:CampaignMuster.prepare(db,game,selection.roster)};
+    await room.manage("muster",a.seat,pick);
+    if(room!==live||!lobby())return;
+    if(live.info().invalid[a.seat])fail("Your army could not deploy. Choose a different list.");
+    box.close();notice("Army confirmed. The host can see your choice.");
+  }
+  const mayLaunch=a=>a.owner&&a.online&&!a.sending&&a.taken.every((t,i)=>!t||a.ready[i]);
+  function launchRoom(){
+    const a=live.info();
+    if(!mayLaunch(a))fail("Wait for the other commanders to confirm their armies.");
+    const n=a.taken.filter(t=>!t).length;
+    prompt("Begin campaign?",flag(s.name,"flag")+
+      s.players.map((p,i)=>`<div class="cp-line"><b>${team(p)}</b><strong>${sum(s.units.filter(u=>u.player===p.id))}</strong></div>${msg(p.roster.name+(a.taken[i]?"":" · Open seat"))}`).join("")+
+      (n?help("You will command "+n+" open "+(n===1?"army":"armies")+" until a friend takes over."):"")+
+      msg("Starting locks the lists. Friends who join later can still take an open seat or watch."),"Begin campaign",()=>{
+        if(!lobby()||a.rev!==live.info().rev||!mayLaunch(live.info()))fail("Review the latest armies before starting.");
+        const start=pack();
+        start.state=structuredClone(s);
+        start.state.log.push({player:s.turn,round:1,text:"Armies confirmed. "+player(s.turn).name+" has the first turn."});
+        live.manage("launch",a.seat,start).catch(problem);
+      });
+  }
+  function buildRoster(){
+    if(!lobby()||live.info().seat<0)return;
+    beforeSwitch();
+    const saved=id;
+    leave();
+    const link=$("#campaign-open");
+    link.dataset.action="return-lobby";link.title="Return to lobby";link.dataset.roomSave=saved;
+    link.querySelector("span").textContent="Return to lobby";
+    notice("Build or import a roster, then return to the lobby to choose it.");
+  }
+  function resetLink(){
+    const link=$("#campaign-open");
+    link.dataset.action="campaign";link.title="Campaign mode";delete link.dataset.roomSave;
+    link.querySelector("span").textContent="Campaign";
+  }
+  function returnLobby(){
+    const key=$("#campaign-open").dataset.roomSave;
+    resetLink();showHome();
+    loadSave(key);
+  }
+  function renderLobby(){
+    const a=live.info();
+    $("#cp-strip").innerHTML=flag("Army setup","shield")+"<span>"+a.taken.filter(Boolean).length+" / "+s.players.length+" seats</span>";
+    $("#cp-tabs").innerHTML="";
+    const panel=$("#cp-panel"),scroll=panel.scrollTop;
+    panel.innerHTML=rosterRoom.panel(s,a);panel.scrollTop=scroll;
+    $("#cp-foot").innerHTML=a.owner?
+      button("launch-room",mayLaunch(a)?"Begin campaign":"Waiting for armies","flag","",primary,!mayLaunch(a)):
+      a.seat<0?button("share-room","Invite friends","share","","cp-wide"):
+      button("pick-army",a.ready[a.seat]?"Change army":"Choose your army","shield","",primary,!a.online||a.sending);
+  }
+  function initialState(){
+    const players=s.players.map(p=>({...p,omitted:s.units.filter(u=>u.player===p.id&&u.omitted).map(u=>u.source)}));
+    const state=S.create({...s,players,units:s.units.filter(u=>!u.omitted)});
+    validate({format,state});
+    return state;
+  }
   function battleProgress(){
     const b=encounter?.saved?.state;
     if(!b)return "";
@@ -297,6 +383,7 @@ const Campaign=(()=>{
   }
   function restore(data,key,keepDraft=false){
     validate(data);
+    home=false;
     id=key;s=data.state;encounter=data.encounter||null;
     selected=encounter?.world||(world(data.selected)?data.selected:player(s.turn).home);
     page=0;draft=false;past=[];future=[];unitFilter="all";
@@ -333,33 +420,121 @@ const Campaign=(()=>{
         stopLive();saveCampaign();hideHits();mount();
       });
   }
+  const editionNames={fifth:"40K · 5th Edition",hh:"Horus Heresy",tow:"The Old World"};
+  function pendingDraft(){
+    try{
+      const data=JSON.parse(sessionStorage.getItem(prefix+"setup."+game));
+      return data?.s?.game===game?data:null;
+    }catch{return null;}
+  }
+  function continueDraft(){
+    const pending=pendingDraft();
+    if(!pending){setup();mount();return;}
+    ({s,layout,routes,selected,commander,page}=pending);
+    id=null;draft=true;encounter=null;past=[];future=[];
+    mount();
+  }
+  function showHome(){
+    beforeSwitch();
+    if(active()&&!home)saveCampaign();
+    stopLive();box.close();map?.destroy();map=null;hideHits();
+    home=true;s=null;id=null;draft=false;encounter=null;plot=null;past=[];future=[];
+    session(true);resetLink();
+    document.body.classList.add("cp-open");root.hidden=false;
+    root.className="cp-landing";document.title="Campaigns · Armies of Heresy";
+    const pending=pendingDraft(),saves=allSaves(true);
+    const row=([key,d])=>{
+      const c=d.state,shared=!!CampaignLive.saved(key),m=shared&&d.membership;
+      const role=m?(m.owner?"Host":m.seat>=0?"Commander":"Watching"):"";
+      const name=m&&m.seat>=0?c.players?.[m.seat]?.name:"";
+      const phase=m?.lobby?"Lobby":c.winner?"Complete":"Round "+c.round;
+      const details=[editionNames[c.game],phase,role,name].filter(Boolean).join(" · ");
+      return `<article class="ch-save">
+        <button type="button" data-cp="load" data-v="${esc(key)}">
+          <span class="ch-mark">${icon(shared?"share":"flag")}</span>
+          <span><b>${esc(c.name)}</b><small>${esc(details)}</small></span>
+          <span class="ch-open">${shared?"Rejoin":"Resume"}</span>
+        </button>${tool("delete","Remove from this device","trash",key)}</article>`;
+    };
+    root.innerHTML=`<div id="cp-home">
+      <div class="ch-bar">${button("exit","Army builder","back")}<span><img src="assets/seal.svg" alt="">Armies of Heresy</span></div>
+      <div class="ch-main"><section class="ch-hero">
+        <small>${icon("orbit")} ${esc(games[game])}</small><h1>Campaigns</h1>
+          <p>Call your allies, choose your armies and take command of a star system.</p>
+          ${saves.length||pending?button("saved","Your campaigns","folder","","ch-jump"):""}
+      </section>
+      <div class="ch-grid"><section class="ch-start"><h2>${icon("orbit")} Campaign setup</h2>
+        <label>Game system<select name="cp-edition">${Object.keys(editionNames).map(k=>option(k,games[k],game)).join("")}</select></label>
+        ${button("new","New campaign","plus","","primary")}
+        ${button("join","Join with an invite link","share")}
+        <p>Create a map and invite friends before the first turn. Each player can bring a list saved on their device.</p>
+        ${button("vesper","Play The Vesper Run","swords")}
+      </section>
+      <section class="ch-saves"><div class="ch-bar"><h2>${icon("folder")} Your campaigns</h2>
+        ${button("import","Import","folder")}</div>
+        ${pending?`<button type="button" class="ch-draft" data-cp="continue-draft">${icon("edit")}<span>Continue setup<small>${esc(pending.s.name)}</small></span></button>`:""}
+        ${saves.length?saves.map(row).join(""):`<div class="ch-empty">${icon("flag")}<h3>No saved campaigns yet</h3>
+          <p>Start a campaign or open a friend’s invitation. Your campaigns and live rooms will appear here.</p></div>`}
+        <p>Saved in this browser. Keep your private link to join from another device.</p>
+      </section></div></div></div>`;
+    $("#cp-home [data-cp=new]").focus({preventScroll:true});
+  }
+  async function changeEdition(next){
+    if(!Object.hasOwn(games,next))fail("Choose a supported edition.");
+    if(next!==game){
+      await switchGame(next,null,true);
+      if(game!==next)fail("Unable to load that edition. Reconnect and try again.");
+    }
+  }
+  async function fromHome(next,after){
+    if(changing)return;
+    changing=true;
+    try{await changeEdition(next);after();}
+    catch(err){problem(err);}
+    finally{changing=false;}
+  }
+  function joinLink(){
+    prompt("Join a campaign",msg("Paste the private link your friend sent. It opens the correct edition automatically.")+
+      '<label>Invite link<input name="invite" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" required></label>',
+      "Join campaign",v=>{
+        let url;
+        try{url=new URL(v.invite.trim());}catch{}
+        const code=url&&new URLSearchParams(url.hash.slice(1)).get("room"),edition=url?.searchParams.get("campaign");
+        if(!CampaignLive.valid(code)||!Object.hasOwn(games,edition)||url.origin!==new URL(CampaignLive.link(edition,code)).origin)
+          fail("Paste a full campaign invitation including the #room part.");
+        fromHome(edition,()=>{showHome();connectRoom(code);});
+      });
+  }
+  function loadSave(key,copy=false){
+    const data=allSaves(true).find(([k])=>key===k)?.[1];
+    if(!data){problem(Error("Campaign no longer available."));return;}
+    beforeSwitch();
+    fromHome(data.state.game,()=>{
+      const code=CampaignLive.saved(key);
+      if(!copy&&code){connectRoom(code);return;}
+      restore(data,copy?uid():key,true);stopLive();
+      if(copy)s.name=s.name.slice(0,148)+" (offline)";
+      saveCampaign();mount();
+    });
+  }
   function open(vesper=false){
     if(active()||Battle.active()||connecting)return;
     const invite=CampaignLive.invitation();
+    showHome();
     if(invite!==null){connectRoom(invite);return;}
     if(vesper){vesperRun();return;}
-    let pending,resumeId;
-    try{
-      pending=JSON.parse(sessionStorage.getItem(prefix+"setup."+game));
-      resumeId=sessionStorage.getItem(activeKey+".id");
-    }catch{}
-    const saves=allSaves(),resume=saves.find(([k])=>k===resumeId),latest=resume||saves[0];
-    if(!resume&&pending?.s?.game===game){
-      ({s,layout,routes,selected,commander,page}=pending);id=null;draft=true;encounter=null;past=[];future=[];
-    }else if(latest){
-      const code=CampaignLive.saved(latest[0]);
-      if(code){connectRoom(code);return;}
-      try{restore(latest[1],latest[0],true);}catch{setup();notice("Saved campaign could not be loaded. Check its catalogue version.");}
-    }else setup();
-    hideHits();mount();
   }
   function reopen(){
-    let current;
-    try{current=sessionStorage.getItem(activeKey);}catch{}
-    if(current===game&&!Battle.active())open();
+    let current,key;
+    try{current=sessionStorage.getItem(activeKey);key=sessionStorage.getItem(activeKey+".id");}catch{}
+    if(current!==game||Battle.active())return;
+    showHome();
+    if(key==="home")return;
+    if(key)loadSave(key);
+    else if(pendingDraft())continueDraft();
   }
   function mount(){
-    plot=null;
+    home=false;plot=null;
     box.close();map?.destroy();
     document.body.classList.add("cp-open");
     root.hidden=false;
@@ -389,8 +564,9 @@ const Campaign=(()=>{
   }
   function library(){
     const saves=allSaves();
-    prompt("Campaigns",flag(games[game],"orbit")+msg(draft?"Begin a campaign to share it with friends.":"Live campaigns reconnect when opened. Export a file for a separate offline copy.")+
-      (draft?"":button("share-room",live?"Manage live room":"Invite friends","share","",primary))+
+    prompt("Campaigns",flag(games[game],"orbit")+msg(draft?"Set up the map and invite friends to choose their own armies.":"Live campaigns reconnect when opened. Export a file for a separate offline copy.")+
+      button("share-room",live?"Manage live room":"Invite friends","share","",primary)+
+      button("home","Campaign setup & saved rooms","orbit","","cp-wide")+
       saves.map(([k,d])=>`<div class="cp-save">
         <button data-cp="load" data-v="${esc(k)}" type="button"><b>${CampaignLive.saved(k)?"Live · ":""}${esc(d.state.name)}</b>
         <small>${d.state.winner?"Final":"Round "+esc(d.state.round)} · ${esc(d.state.worlds.length)} worlds · ${new Date(d.at).toLocaleDateString()}</small></button>
@@ -405,7 +581,13 @@ const Campaign=(()=>{
     try{
       if(file.size>8_000_000)fail("Keep campaign files under 8 MB.");
       const data=JSON.parse(await file.text());
-      beforeSwitch();restore(data,uid());stopLive();s.name=s.name.slice(0,148)+" (imported)";
+      beforeSwitch();
+      if(home&&data?.format===format&&Object.hasOwn(games,data.state?.game)&&data.state.game!==game){
+        changing=true;
+        try{await changeEdition(data.state.game);showHome();}
+        finally{changing=false;}
+      }
+      restore(data,uid(),home);stopLive();s.name=s.name.slice(0,148)+" (imported)";
       saveCampaign();mount();notice("Imported as a separate campaign.");
     }catch(err){problem(new Error("Could not import. "+(err instanceof SyntaxError||err instanceof TypeError?"Check the campaign file.":err.message)));}
     finally{$("#cp-import").value="";}
@@ -446,7 +628,7 @@ const Campaign=(()=>{
     document.title=s.name+" · Campaign";
     $("#cp-head").innerHTML=`${button("exit","Builder","back")}
       <div class="cp-title"><small>${esc(games[game])}</small><h2>${esc(s.name)}</h2></div>
-      <div class="cp-tools">${draft?"":`<button type="button" data-cp="share-room" title="Invite friends" aria-label="Invite friends">${icon("share")}<span>${live?"Live room":"Invite"}</span></button>`}
+      <div class="cp-tools"><button type="button" data-cp="share-room" title="Invite friends" aria-label="Invite friends">${icon("share")}<span>${live?"Live room":"Invite"}</span></button>
       ${draft||live?"":tool("undo","Undo last order","undo","",!!encounter||!past.length)+tool("redo","Redo order","redo","",!!encounter||!future.length)}
       ${tool("help","Campaign rules","book")}<button type="button" data-cp="library" aria-label="Campaigns">${icon("folder")}<span>Campaigns</span></button></div>`;
     $("#cp-strip").innerHTML=plot?`<strong>${esc(fleet(plot).name)} · Choose a destination</strong>${button("cancel-move","Cancel","close")}`:draft?
@@ -457,8 +639,10 @@ const Campaign=(()=>{
       <span>Drag to orbit · Pinch or scroll to zoom</span>${button("focus","Locate","aim")}`;
   }
   function paint(reset=false){
-    if(!active())return;
+    if(!active()||home)return;
+    root.classList.toggle("cp-mustering",lobby());
     top();roomStatus();updateMap();
+    if(lobby()){renderLobby();return;}
     const tabs=draft?["System","Worlds","Forces","Deploy"]:["Orders","Units","Standings","Journal"];
     $("#cp-tabs").innerHTML=tabs.map((t,i)=>`<button type="button" data-cp="page" data-v="${i}" aria-pressed="${i===page}">${t}</button>`).join("");
     const panel=$("#cp-panel"),scroll=panel.scrollTop;
@@ -466,7 +650,7 @@ const Campaign=(()=>{
     if(!draft&&s.operations&&page===2)panel.insertAdjacentHTML("beforeend",CampaignAtlas.ledger(s));
     panel.scrollTop=reset?0:scroll;
     $("#cp-foot").innerHTML=plot?button("cancel-move","Cancel move","back","","cp-wide"):draft?
-      (page<3?button("page",tabs[page+1],"next",page+1):button("page","Review","back",0))+button("start","Begin campaign","flag","","primary"):
+      button("share-room","Invite friends","share","","primary")+button("start","Play locally","flag"):
       !canEdit()?button("share-room",live.info().seat<0?"Choose army or watch":"Live room","share","",primary):
       encounter?button("resume","Resume battle","swords","",primary):
       s.winner?button("export","Export campaign","share","",primary):
@@ -477,7 +661,8 @@ const Campaign=(()=>{
   // Setup stays editable until the first order. Roster snapshots retain
   // squad names, gear and costs even if the original army is later deleted.
   function systemView(){
-    return flag("Campaign setup","orbit")+M.setup(s)+button("vesper","Play The Vesper Run","swords","","cp-wide")+field("Campaign name","name",s.name)+
+    return flag("Campaign setup","orbit")+M.setup(s)+field("Campaign name","name",s.name)+
+      msg("Use Forces to add seats for 2–4 commanders. Invite friends to choose their own armies, or play locally on one device.")+
       s.players.map(p=>`<button type="button" data-cp="force" data-v="${p.id}" class="cp-unit">${dot(p)}<span>${esc(p.name)}</span><strong>${sum(s.units.filter(u=>u.player===p.id&&!u.omitted))}</strong>${icon("edit")}</button>`).join("")+
       pair(num("Worlds","count",s.worlds.length,Math.max(3,s.players.length),12),menu("Star","star",["gold","blue","white","red"],s.star))+
       pair(menu("Layout","layout",["spiral","ring"],layout),menu("Routes","routes",["web","ring","hub","custom"],routes))+
@@ -638,9 +823,7 @@ const Campaign=(()=>{
         for(const u of s.units.filter(u=>u.fleet===key))u.fleet=s.fleets.find(f=>f.player===p.id).id;
         break;
       case "start":{
-        const players=s.players.map(p=>({...p,omitted:s.units.filter(u=>u.player===p.id&&u.omitted).map(u=>u.source)}));
-        const state=S.create({...s,players,units:s.units.filter(u=>!u.omitted)});
-        validate({format,state});
+        const state=initialState();
         s=state;draft=false;id=uid();page=0;unitFilter="all";
         clearDraft();session(true);saveCampaign();paint(true);return;
       }
@@ -781,7 +964,7 @@ const Campaign=(()=>{
   }
   function guide(){
     prompt("Campaign rules",flag("Tabletop play · 2–4 players","book")+
-      help("Original campaign rules. Share a screen or begin a campaign and choose Invite. In a live room the active commander enters both sides’ dice and results. Other players can follow along from the map.")+
+      help("Original campaign rules. Choose Invite friends during setup so each player can bring an army. The host starts once everyone has confirmed. In play, the active commander enters both sides’ dice and results. Other players can follow along from the map.")+
       `<h3>1 · Secure orbit</h3>${msg("Each action point (AP) buys one order. Move one route or engage an enemy fleet at the same world. Broadside beats screen, screen beats intercept and intercept beats broadside.")}
       ${msg("Roll D6 plus twice attack for broadside, twice armour for screen, or attack plus armour for intercept. Add 2 for the winning tactic. A tie damages both ships. The loser takes 1 damage, or 2 when beaten by 3 or more, and retreats. Disabled fleets return home with their cargo.")}
       <h3>2 · Land and fight</h3>${msg("Hostile ships stop transfers and scoring. Select Land troops to disembark one or more units. On an empty world this claims it. Against a garrison, fight on the tabletop using Battle Mode or enter a result.")}
@@ -975,10 +1158,22 @@ const Campaign=(()=>{
   }
 
   function handle(action,key){
-    if(connecting)return;
+    if(connecting||changing)return;
     if(!draft&&s&&ops.handle(s,action,key,selected,editable()))return;
     if(["move","travel","toggle-units","duel","land","embark","repair","replace","ground","board","manual","end","resume","abandon","note","rename"].includes(action))requireTurn();
     switch(action){
+      case "home":showHome();break;
+      case "saved":{
+        const list=$("#cp-home .ch-saves");
+        list.querySelector(".ch-draft,[data-cp=load]")?.focus({preventScroll:true});
+        list.scrollIntoView({block:"start"});
+        break;
+      }
+      case "continue-draft":continueDraft();break;
+      case "join":joinLink();break;
+      case "pick-army":if(lobby()&&live.info().seat>=0)rosterRoom.pick(s,live.info());break;
+      case "build-roster":buildRoster();break;
+      case "launch-room":if(lobby())launchRoom();break;
       case "share-room":startSharing();break;
       case "vesper":vesperRun();break;
       case "copy-invite":shareLink(false);break;
@@ -1004,22 +1199,14 @@ const Campaign=(()=>{
       case "dismiss":box.close();break;
       case "library":library();break;
       case "new":beforeSwitch();stopLive();setup();mount();break;
-      case "local-copy":case "load":{
-        beforeSwitch();
-        const saved=allSaves().find(([k])=>k===key);
-        if(!saved)fail("Campaign no longer available.");
-        const code=CampaignLive.saved(key);
-        if(action==="load"&&code){connectRoom(code);break;}
-        restore(saved[1],action==="load"?key:uid());stopLive();
-        if(action==="local-copy")s.name=s.name.slice(0,148)+" (offline)";
-        saveCampaign();mount();break;
-      }
+      case "local-copy":case "load":loadSave(key,action==="local-copy");break;
       case "delete":
         prompt("Delete campaign?",msg("This removes the save on this device. Save your invitation or export a backup first. Live rooms stay open until the host closes them or they expire."),"Delete",()=>{
           if(id===key){beforeSwitch();stopLive();}
           if(CampaignLive.saved(key))CampaignLive.bind(key,null);
           try{localStorage.removeItem(prefix+key);}catch{}
           memory.delete(key);
+          if(home){showHome();return;}
           if(id===key){setup();mount();}
           library();
         });break;
@@ -1091,19 +1278,20 @@ const Campaign=(()=>{
   root.addEventListener("change",e=>{
     const x=e.target;
     try{
-      if(x.id==="cp-world")selectWorld(x.value);
+      if(home&&x.name==="cp-edition")fromHome(x.value,showHome);
+      else if(x.id==="cp-world")selectWorld(x.value);
       else if(draft)setDraft(x);
       else if(x.name==="filter"){unitFilter=x.value;paint();}
     }catch(error){paint();problem(error);}
   });
   document.querySelector("#cp-import").onchange=e=>importCampaign(e.target.files[0]);
   document.addEventListener("keydown",e=>{
-    if(!active()||box.open||e.target.matches("input,select,textarea"))return;
+    if(!active()||home||box.open||e.target.matches("input,select,textarea"))return;
     if(e.key==="Escape"&&root.classList.contains("cp-full"))root.classList.remove("cp-full");
     else if(e.key==="Escape"&&plot){plot=null;paint(true);}
     else if(!draft&&(e.ctrlKey||e.metaKey)&&["z","y"].includes(e.key.toLowerCase())){
       e.preventDefault();handle(e.key==="y"||e.shiftKey?"redo":"undo");
     }
   });
-  return {open,reopen,active};
+  return {open,reopen,active,returnLobby};
 })();

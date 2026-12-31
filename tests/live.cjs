@@ -38,6 +38,8 @@ async function main(){
     host=await profile(1280,840);
     const phone=await profile(320,720),tablet=await profile(820,1180);
     await host.goto(launch+"?campaign=fifth",{waitUntil:"commit"});
+    await host.waitForSelector("#cp-home [data-cp=new]",{timeout:95000});
+    await act(host,"new");
     await host.waitForSelector("#cp-chart canvas",{timeout:95000});
     await act(host,"page",2);await host.selectOption('#campaign [name="roster"]',"0");await act(host,"page",0);
     await host.selectOption('#campaign [name="mode"]',"boarding");
@@ -54,18 +56,21 @@ async function main(){
     assert.equal(secret.length,64);room=id;
     device=await host.evaluate(id=>localStorage["aoh.rooms.v1.device."+id],id);
     await fit(host);
+    await act(host,"dismiss");
     const visit=async p=>{
       await p.goto(base?invite.href:local+invite.search+invite.hash,{waitUntil:"commit"});
-      await p.waitForSelector("#cp-invite",{timeout:95000});
-      assert.equal(new URL(p.url()).hash,"");
+      await p.waitForSelector("#cp-panel .cp-lobby",{timeout:95000});
+      assert(!new URL(p.url()).hash);
       await fit(p);
     };
     await Promise.all([visit(phone),visit(tablet)]);
     await act(phone,"claim",1);
-    await phone.waitForSelector("[data-cp=release]");
-    await host.waitForSelector("[data-cp=release]");
-    await tablet.waitForFunction(()=>!document.querySelector("#cp-dialog [data-cp=claim]"));
-    await Promise.all([phone,tablet,host].map(p=>act(p,"dismiss")));
+    await phone.click("#cp-panel [data-cp=pick-army]");
+    assert.equal(await phone.inputValue("#cp-army-choice"),"keep");
+    await submit(phone);
+    await host.waitForSelector('.cp-lobby-seat[data-seat="1"][data-ready="true"]');
+    await act(host,"launch-room");await submit(host);
+    await Promise.all([phone,tablet,host].map(p=>p.waitForSelector(".cp-lobby",{state:"detached"})));
     await Promise.all([phone,tablet,host].map(fit));
     assert.equal(await tablet.locator("[data-cp=end]").count(),0);
     assert.equal(await phone.locator("[data-cp=move]").count(),0);
@@ -148,11 +153,12 @@ async function main(){
     console.log("Fleet movements, turn handoff, offline catch-up, seat transfer, local copy and room closure passed.");
   }catch(e){
     if(host)console.log("Host status",await host.evaluate(()=>[document.querySelector("#cp-dialog-title")?.innerText,document.querySelector("#cp-error")?.innerText,document.querySelector("#cp-live")?.innerText]).catch(()=>null));
-    if(errors.length)console.log(errors);
+    if(errors.length)console.log(errors.map(redact));
     throw e;
   }finally{
     if(!closed&&room&&device)await host.evaluate(({endpoint,room,device})=>fetch(endpoint,{method:"POST",body:JSON.stringify({op:"close",room,device})}),{endpoint,room,device}).catch(()=>{});
     await b.close();
   }
 }
-main().catch(e=>{console.error(e);process.exitCode=1;});
+const redact=value=>String(value).replace(/[a-f0-9]{64}/gi,"[redacted]");
+main().catch(e=>{console.error(redact(e.stack||e));process.exitCode=1;});

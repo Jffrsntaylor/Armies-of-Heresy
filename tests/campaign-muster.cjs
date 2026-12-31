@@ -1,0 +1,222 @@
+"use strict";
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const D=require("../campaign-data.js");
+const S=require("../campaign-state.js");
+const H=require("../campaign-support.js");
+const M=require("../campaign-muster.js");
+const B=require("../battle-units.js");
+const example=require("./codex-examples.cjs");
+global.window={catalogues:{}};
+for(const game of ["fifth","hh","tow"])
+  require((process.env.PUBLIC_BUILD?"../dist/site/data/":"../data/")+game+".js");
+const {fifth}=window.catalogues;
+const save=s=>JSON.parse(JSON.stringify(s));
+const units=(s,id)=>s.units.filter(u=>u.player===id);
+const picked=roster=>({roster});
+const guard=()=>example(fifth,"fifth");
+function single(){
+  const r=D.starter(fifth,"fifth",0);
+  r.units=[r.units[2]];
+  return r;
+}
+function vesper(){
+  const c=D.preset(fifth,"fifth");
+  H.defaults(c);
+  c.name="The Vesper Run";c.actions=6;
+  c.fleets[1].world="w3";c.links.push(["w1","w3"]);
+  c.worlds[1].site="forge";c.worlds[2].site="shrine";
+  const ours=units(c,"p0"),theirs=units(c,"p1");
+  ours.at(-1).reserve=true;theirs.at(-1).reserve=true;
+  c.worlds[2].relic="Banner of the Ninth";
+  c.worlds[2].bearer=ours.find(u=>u.name==="Conscripts").id;
+  D.place(theirs[1],null,c.fleets[1].id);
+  return c;
+}
+function checkArmy(db,s,p){
+  const army=units(s,p.id);
+  const cards=B.build(db,p.roster).filter(c=>c.max>0);
+  assert.deepEqual(army.map(u=>[u.source,u.name,u.max,u.points]),
+    cards.map(c=>[c.id,c.label,c.max,c.report.cost]));
+  assert.ok(army.every(u=>!u.damage&&u.remaining===(u.reserve?0:u.max)));
+  return army.length;
+}
+
+test("Guest submissions keep tactical details without passing personal codex or book data to the room",()=>{
+  const r={format:"armies/v1",...guard(),books:["PRIVATE"],ocr:{pages:["PRIVATE"]},library:"PRIVATE"};
+  r.codex.notes="PRIVATE";
+  r.units[2].inscriptions[""].alias="PRIVATE";
+  r.units[2].profiles=["PRIVATE"];
+  r.units[2].extras.push({name:"Local adjustment",cost:-5,qty:2,notes:"PRIVATE"});
+  const original=save(r);
+  const clean=M.file(fifth,"fifth",r);
+  assert.deepEqual(M.prepare(fifth,"fifth",clean),clean);
+  assert.equal(clean.units[2].loadoutVersion,3);
+  assert.deepEqual(clean.units[2].extras,[{name:"Local adjustment",qty:2,cost:-5}]);
+  assert.deepEqual(clean.units[1].squadNames,r.units[1].squadNames);
+  assert.deepEqual(clean.units[1].choices,r.units[1].choices);
+  const preview=M.describe(fifth,"fifth",clean,true);
+  assert.deepEqual(M.describe(fifth,"fifth",r),{points:1240,units:9,factions:"Imperial Guard"});
+  assert.equal(preview.cards.length,9);
+  assert.deepEqual(preview.cards.find(c=>c.name==="Winter Levy"),{name:"Winter Levy",points:155,max:20});
+  assert.ok(preview.cards.some(c=>/Pask/.test(c.name)));
+  const s=M.apply(fifth,S.create(D.preset(fifth,"fifth")),[null,picked(r)]);
+  assert.deepEqual(s.players[1].roster,clean);
+  assert.doesNotMatch(JSON.stringify({clean,preview,s}),/PRIVATE|codex|inscriptions|profiles|books|ocr|notes/i);
+  assert.deepEqual(r,original);
+});
+
+test("Incompatible or malformed submissions fail without echoing private file content",()=>{
+  for(const file of [null,[],"PRIVATE",guard(),{format:"campaign/v1",...guard()}])
+    assert.throws(()=>M.file(fifth,"fifth",file),/army\.json/);
+  for(const change of [
+    r=>r.game="hh",r=>r.side="Loyalist",r=>r.key="__proto__",r=>r.name=" ",r=>r.limit=0,
+    r=>r.forces=[],r=>r.forces.push(r.forces[0]),r=>r.forces.push("PRIVATE"),
+    r=>r.units=[],r=>r.units=Array(1001).fill(r.units[0]),r=>r.units[0]=null,
+    (_,u)=>u.key="constructor",(_,u)=>u.id="PRIVATE",(_,u)=>u.faction="PRIVATE",
+    (r,u)=>u.key=r.units[1].key,(_,u)=>u.choices=null,(_,u)=>u.choices["/PRIVATE"]=1,
+    (_,u)=>u.choices[Object.keys(u.choices)[0]]=999999,(_,u)=>u.choices[Object.keys(u.choices)[0]]=-1,
+    (_,u)=>u.squadNames={"/PRIVATE":"Unknown squad"},(_,u)=>u.loadoutVersion=99,
+    (_,u)=>u.extras=[{name:"PRIVATE",qty:1,cost:1.5}],(_,u)=>u.extras=[{name:"PRIVATE",qty:0,cost:5}]
+  ]){
+    const r=guard();
+    change(r,r.units[0]);
+    assert.throws(()=>M.file(fifth,"fifth",{format:"armies/v1",...r}),e=>!e.message.includes("PRIVATE"),String(change));
+  }
+});
+
+test("Legacy Guard exports migrate once while corrupt equipment counts fail before migration",()=>{
+  const r=D.starter(fifth,"fifth",0);
+  for(const u of r.units)delete u.loadoutVersion;
+  const upgraded=M.prepare(fifth,"fifth",r);
+  assert.ok(upgraded.units.every(u=>u.loadoutVersion===3));
+  assert.deepEqual(M.prepare(fifth,"fifth",upgraded),upgraded);
+  const choices=r.units[0].choices,key=Object.keys(choices)[0];
+  for(const qty of [-1,999999]){
+    choices[key]=qty;
+    assert.throws(()=>M.prepare(fifth,"fifth",r),/quantities/);
+  }
+});
+
+test("Accepting the host's deployment preserves omitted units, names and other seats",()=>{
+  const c=D.preset(fifth,"fifth");
+  const removed=c.units.splice(1,1)[0];
+  c.players[0].omitted=[removed.source];
+  c.players[1].name="Admiral Ilex";
+  const s=S.create(c),before=save(s);
+  const accepted=M.apply(fifth,s,[{keep:true},null]);
+  assert.deepEqual(accepted,s);
+  accepted.units[0].name="Changed elsewhere";
+  const choice=picked(guard()),proposal=M.apply(fifth,s,[{keep:true},choice]);
+  assert.deepEqual(proposal.players[0],s.players[0]);
+  assert.deepEqual(units(proposal,"p0"),units(s,"p0"));
+  assert.equal(proposal.players[1].name,"Admiral Ilex");
+  choice.roster.units[1].squadNames={};
+  assert.deepEqual(proposal.players[1].roster.units[1].squadNames,guard().units[1].squadNames);
+  const swapped=M.apply(fifth,s,[picked(guard()),null]);
+  assert.deepEqual(swapped.players[0].omitted,[]);
+  assert.equal(swapped.players[0].name,guard().name);
+  assert.equal(checkArmy(fifth,swapped,swapped.players[0]),9);
+  assert.deepEqual(s,before);
+});
+
+test("Invalid seat requests and changes after the first order are blocked",()=>{
+  const s=S.create(D.preset(fifth,"fifth"));
+  for(const list of [{},[null,null,null],[false],[{}],[{keep:false}],[{keep:true,roster:guard()}],
+    [{keep:true,note:"PRIVATE"}],[picked(null)],[picked(guard()),picked({})]])
+    assert.throws(()=>M.apply(fifth,s,list));
+  const fought=S.apply(s,{type:"space",fleet:"p0f0",enemy:"p1f0",tactic:"broadside",counter:"screen",die:6,other:1});
+  for(const played of [fought,S.apply(s,{type:"end"}),{...s,encounter:{}}]){
+    assert.equal(M.fresh(played),false);
+    assert.throws(()=>M.apply(fifth,played,[null,picked(guard())]),/play begins/);
+  }
+  assert.equal(M.fresh(s),true);
+});
+
+for(const [game,db] of Object.entries(window.catalogues)){
+  for(const mode of ["conquest","boarding","defence"])test(game+" launches "+mode+" with two custom armies",()=>{
+    const c=D.preset(db,game);
+    D.setMode(c,mode);H.defaults(c);
+    const s=S.create(c);
+    const r=example(db,game);
+    const preview=M.describe(db,game,r);
+    if(game==="hh")assert.equal(preview.factions,"Blood Angels + Solar Auxilia");
+    const launched=save(M.apply(db,s,[picked(r),picked(r)]));
+    assert.equal(S.validate(launched),true);
+    assert.equal(M.fresh(launched),true);
+    for(const p of launched.players){
+      assert.equal(checkArmy(db,launched,p),preview.units);
+      assert.equal(units(launched,p.id).reduce((n,u)=>n+u.points,0),preview.points);
+    }
+    if(mode==="defence"){
+      assert.ok(units(launched,"p0").some(u=>u.world===s.capital));
+      assert.ok(units(launched,"p1").some(u=>u.fleet==="p1f0"));
+    }else{
+      const order=mode==="boarding"?{type:"board",deck:"bridge",own:2,other:1}:
+        {type:"space",tactic:"broadside",counter:"screen",die:6,other:1};
+      assert.equal(S.validate(S.apply(launched,{...order,fleet:"p0f0",enemy:"p1f0"})),true);
+    }
+  });
+}
+
+test("Vesper's named Conscripts retain their banner, Pask remains in reserve and the guest keeps a ship detachment",()=>{
+  const s=S.create(vesper());
+  s.log.push({round:1,player:s.turn,text:"Mission briefing."});
+  const before=save(s);
+  const r=guard();r.units.reverse();
+  const next=M.apply(fifth,s,[picked(r),picked(r)]);
+  assert.equal(S.validate(save(next)),true);
+  const ours=units(next,"p0"),theirs=units(next,"p1");
+  assert.equal(next.relics[0].unit,ours.find(u=>u.name==="Winter Levy").id);
+  const reserve=ours.find(u=>u.reserve);
+  assert.match(reserve.name,/Pask/);
+  assert.deepEqual([reserve.remaining,reserve.world,reserve.fleet],[0,"w0",null]);
+  assert.equal(theirs.filter(u=>u.reserve).length,1);
+  assert.equal(theirs.filter(u=>u.fleet==="p1f0").length,1);
+  assert.equal(theirs.filter(u=>u.world==="w1").length,theirs.length-2);
+  assert.deepEqual(s,before);
+});
+
+test("A one-unit force stays deployed, unused relics return to their shrines",()=>{
+  const c=vesper();
+  c.worlds[4].site="shrine";c.worlds[4].bearer=c.units[0].id;
+  const next=M.apply(fifth,S.create(c),[picked(single()),picked(single())]);
+  assert.equal(next.units.length,2);
+  assert.equal(next.units[0].fleet,"p0f0");
+  assert.equal(next.units[1].world,"w1");
+  assert.ok(next.units.every(u=>u.remaining));
+  assert.equal(next.relics.filter(r=>r.unit===next.units[0].id).length,1);
+  const returned=next.relics.find(r=>!r.unit);
+  assert.equal(returned.id,"r-"+returned.world);
+});
+
+test("Four seats retain multiple fleets and a non-host defender can bring one capital garrison",()=>{
+  const c=D.preset(fifth,"fifth");
+  for(let i=0;i<2;i++)D.addPlayer(fifth,c,D.starter(fifth,"fifth",i));
+  c.fleets.push(D.fleet(c.players[0],1));
+  D.setMode(c,"defence","p2","w5");
+  const s=S.create(c);
+  const next=M.apply(fifth,s,[picked(guard()),null,picked(single()),picked(single())]);
+  assert.deepEqual(next.players[1],s.players[1]);
+  assert.deepEqual(next.fleets,s.fleets);
+  assert.deepEqual(new Set(units(next,"p0").map(u=>u.fleet)),new Set(["p0f0","p0f1"]));
+  assert.equal(units(next,"p2")[0].world,"w5");
+  assert.equal(units(next,"p3")[0].fleet,"p3f0");
+});
+
+test("All supported army catalogues field every purchase in a live seat",()=>{
+  let lists=0,cards=0;
+  for(const [game,db] of Object.entries(window.catalogues)){
+    const s=S.create(D.preset(db,game));
+    for(const f of db.factions){
+      const entries=f.units.map((id,i)=>({id,key:"u"+i,faction:f.id,choices:{},extras:[],loadoutVersion:3}));
+      const r={game,units:entries,key:"sample",name:f.name,forces:[f.id],side:f.side||"Loyalist",limit:999999};
+      const next=M.apply(db,s,[null,picked(r)]);
+      assert.equal(next.players[1].roster.units.length,entries.length);
+      cards+=checkArmy(db,next,next.players[1]);
+      lists++;
+    }
+  }
+  assert.equal(lists,98);
+  assert.equal(cards,4997);
+});

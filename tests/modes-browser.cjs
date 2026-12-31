@@ -21,7 +21,7 @@ module.exports=async function modesBrowser(p){
   const fresh=async game=>{
     await click("nav [data-game="+game+"]");
     await p.waitForSelector("body[data-game="+game+"]:not(.loading) .card");
-    await click("#campaign-open");await act("library");await act("new");
+    await click("#campaign-open");await click("#cp-home [data-cp=new]");
     await act("page",2);await setup("roster").selectOption("0");await act("page",0);
   };
   const snapshot=name=>p.screenshot({path:".cache/modes-"+name+".png"});

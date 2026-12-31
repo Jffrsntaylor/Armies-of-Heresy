@@ -30,6 +30,48 @@ function fixture(t){
   return {create,call,db,write,snapshot};
 }
 
+test("Lobby isolates lists by seat, requires confirmation, and locks them at host launch",async t=>{
+  const {call,snapshot,write}=fixture(t);
+  const start={turn:0,locked:false,snapshot};
+  const created=await call("a","create",{...start,lobby:true,count:3,seat:1});
+  assert.equal(created.lobby,true);assert.equal(created.host,1);assert.equal(created.write,false);
+  const joined=await call("b","claim",{seat:0});
+  assert.equal(joined.rev,2);assert.equal(joined.seat,0);
+  assert.equal(joined.snapshot.base,snapshot);
+  assert.equal((await call("a","launch",{...start,rev:2})).error,"waiting");
+  assert.equal((await write("b",2,0)).status,403);
+  for(const device of ["a","c"])assert.equal((await call(device,"muster",{seat:0,rev:2,payload:snapshot})).status,403);
+  assert.equal((await call("b","muster",{seat:0,rev:2,payload:"x".repeat(250001)})).status,400);
+  const picked=await call("b","muster",{seat:0,rev:2,payload:"r".repeat(80)});
+  assert.equal(picked.rev,3);
+  assert.deepEqual(picked.snapshot.entries[0],{rev:3,payload:"r".repeat(80)});
+  assert.equal((await call("b","launch",{...start,rev:3})).status,403);
+  assert.equal((await call("a","launch",{...start,rev:2})).status,409);
+  const live=await call("a","launch",{...start,rev:3});
+  assert.equal(live.lobby,false);assert.equal(live.rev,4);assert.equal(live.write,false);
+  assert.equal((await call("b","read")).snapshot,snapshot);
+  assert.equal((await call("b","muster",{seat:0,rev:4,payload:snapshot})).status,403);
+  assert.equal((await call("a","launch",{...start,rev:4})).status,403);
+  assert.equal((await write("b",4,1)).status,200);
+});
+
+test("Concurrent lobby choices retry without replacing another army. Releasing a seat removes its selection.",async t=>{
+  const {call,snapshot}=fixture(t);
+  await call("a","create",{lobby:true,count:3,seat:0,turn:0,locked:false,snapshot});
+  await call("b","claim",{seat:1});await call("c","claim",{seat:2,rev:2});
+  const pick=(seat,rev)=>call(seat===1?"b":"c","muster",{seat,rev,payload:String(seat).repeat(80)});
+  const results=await Promise.all([pick(1,3),pick(2,3)]);
+  assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);
+  const both=await pick(results[0].status===409?1:2,4);
+  assert.equal(both.snapshot.entries[1].payload,"1".repeat(80));
+  assert.equal(both.snapshot.entries[2].payload,"2".repeat(80));
+  const released=await call("a","release",{seat:1,rev:5});
+  assert.equal(released.snapshot.entries[1],null);
+  assert.equal(released.snapshot.entries[2].payload,"2".repeat(80));
+  assert.equal((await call("b","muster",{seat:1,rev:6,payload:snapshot})).status,403);
+  assert.equal((await call("d","claim",{seat:1,rev:6})).snapshot.entries[1],null);
+});
+
 test("Only one simultaneous seat claim wins. Host covers unclaimed armies and can free a seat.",async t=>{
   const {create,call,write}=fixture(t);
   const first=await create();

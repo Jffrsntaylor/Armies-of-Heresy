@@ -60,9 +60,11 @@ The appendix uses catalogue descriptions and labelled play summaries. It leaves 
 
 Open **Campaign** beside the game tabs. Choose [40K fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow). Campaigns use original house rules for 2–4 players. Ground engagements use the game you selected. All players in a campaign use the same edition.
 
+The setup screen lets you choose a game, start a campaign, paste an invitation or import a campaign file. **Your campaigns** shows all three editions saved in this browser. Choose **Resume** for a local game or **Rejoin** for a shared room. Use **Continue setup** to recover an unfinished setup in this tab.
+
 ### Choose a campaign mode
 
-Open **System → Campaign mode** during setup. If a saved map opens first, use **Campaigns → New campaign**. Changing mode resets starting positions and control.
+Choose **New campaign → System → Campaign mode**. Changing mode resets starting positions and control.
 
 * **Planetary conquest** awards victory points for held, unblocked worlds at the end of each round. Older saves use this mode.
 * **System defence** lets you name the defender and choose a capital. At round end an invader wins by holding the capital with troops on the ground and no opposing troops or active ships there. Otherwise the defender wins when time runs out.
@@ -72,7 +74,7 @@ In Boarding actions or System defence, bring two opposing fleets with troops abo
 
 ### Try The Vesper Run
 
-Launch a separate two-player scenario in [fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth&scenario=vesper), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh&scenario=vesper) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow&scenario=vesper). The same scenario is available under **Campaigns**. Select **Start The Vesper Run**, then **Invite** to play with a friend. The journal holds the briefing.
+Launch a separate two-player scenario in [fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth&scenario=vesper), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh&scenario=vesper) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow&scenario=vesper). The same scenario is available under **Campaigns**. Select **Start The Vesper Run**, then **Invite** before giving orders to let a friend bring their own army. The journal keeps the original scenario briefing if you change forces.
 
 In fifth edition, *Resolute* controls orbit. Launch an **Orbital strike**, **Land troops** with the Conscripts carrying the Banner of the Ninth, and fight the garrison. Try **Morale check** in Battle Mode. If you take Vesper and keep the lane to Karsk clear, its forge cuts the price of sending Pask from 4 RP to 3. Use **Reinforcements** to send him to Vesper, then watch for *Nightfall* on the direct route from Morholt. An enemy fleet in orbit can hold up the convoy.
 
@@ -101,7 +103,7 @@ In a ground or boarding battle, **Morale check** suggests a unit's Leadership. E
 
 ### Play your first turn in a custom campaign
 
-1. Open fifth edition. Under **Forces**, choose the Imperial Guard and Chaos Space Marines starters, then **Begin campaign**. In the default Relief scenario, the Guard fleet *Resolute* arrives above Vesper. Eight enemy units hold the surface. *Nightfall* blocks your landing.
+1. Open fifth edition and choose **New campaign**. Under **Forces**, choose the Imperial Guard and Chaos Space Marines starters, then **Play locally**. In the default Relief scenario, the Guard fleet *Resolute* arrives above Vesper. Eight enemy units hold the surface. *Nightfall* blocks your landing.
 2. Choose **Engage Nightfall**. Pick a tactic for each fleet and either enter two dice or let the app roll. On a shared phone, hide your first order before passing the device. To try a decisive win, use Intercept and a 6 against Broadside and a 1.
 3. Once you hold orbit, **Land troops**. Choose which units go down. A platoon’s squads, its Conscripts and any dedicated transports can go to different places. Units left aboard travel with the fleet.
 4. Select **Fight** to open Battle Mode or enter a tabletop result. A 3–4 score becomes 5–4 with the default orbital bonus. Finish the battle, record enemy survivors and apply the result. The victor holds Vesper if no other hostile ground troops remain.
@@ -126,9 +128,11 @@ In Planetary conquest, **Standings** forecasts the end of the round. Only held w
 
 ### Invite friends to a live room
 
-1. Select **Begin campaign → Invite** in the header or **Campaigns → Invite friends**. Pick your army and select **Create live room → Copy link**. Share it privately. Each friend opens the link in their own browser and selects **Command** for an available army or **Watch campaign**.
-2. The active commander enters orders, tactics, dice and battle results for the table. Other players can inspect the map independently and see updates every few seconds. **End turn** passes command. The host can cover an unclaimed army. Wait for **Live** before leaving the page. A player can leave an army and reclaim it on another device. The host can free a seat if a device is lost.
-3. Reopen the same browser to keep your seat. The room stays available while the host is away. The host can choose **Live room → Close room for everyone** to delete the shared map. A room expires 30 days after its last campaign update. Save a local backup before clearing browser data or changing devices.
+1. **Host** — Choose **New campaign**, set up the map and add a seat for each friend under **Forces**. Check the starting lists and deployment. Select **Invite friends**, choose your own army, then **Create lobby → Copy link**. Send the link privately to your players.
+2. **Players** — Open the invitation in the browser where you built your army, or paste it under **Join with an invite link**. Select **Claim seat → Choose army**. Keep the offered list, select a saved roster for this edition or use **Open file** with an exported `.army.json` file. You can also choose **Build a roster** in the lobby, edit a list and return. Review the points and units, then select **Confirm army**. The room receives the confirmed list, including custom items and squad names. Other lists and private codex notes stay on your device.
+3. **Start** — Each commander can change their own selection during setup. New units use the seat’s starting positions where possible. Once all seated friends confirm, the host reviews the armies and selects **Begin campaign**. Open seats keep their starting armies. After launch, friends can still watch or take over an open army. Lists stay locked to preserve progress and casualties.
+4. The active commander enters orders, tactics, dice and battle results for the table. Other players can inspect the map independently and see updates every few seconds. **End turn** passes command. The host can cover an unclaimed army. Wait for **Live** before leaving the page. A player can leave an army and reclaim it on another device. The host can free a seat if a device is lost.
+5. Choose **Campaign → Your campaigns → Rejoin** in the same browser to keep your seat. Use the private link to open the room on another device. The room stays available while the host is away. The host can choose **Live room → Close room for everyone** to delete the shared map. A room expires 30 days after its last campaign update. Save a local backup before clearing browser data or changing devices.
 
 Anyone with the link can view the campaign and take an open seat. Use it with trusted friends. The public [room service](https://armies-of-heresy-rooms.elegantstoat64.chatgpt.site) accepts new rooms without an account. The browser encrypts the map, selected armies, notes, battle counters and journal before upload. The service also stores turn, seat and revision information to prevent conflicting orders. Invitations include the key. Keep them private. Books and OCR stay local.
 
@@ -222,11 +226,11 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
+Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs tests/campaign-muster.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
 
 Use `node tests/operations-browser.cjs` to play The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
 
-Use Node 24 to run `node --test tests/rooms.cjs` against an in-memory database. With Playwright and Chrome, run `node tests/modes-browser.cjs` for shipboard missions and defence, then `node tests/campaign-launch.cjs` after a public build to check offline upgrades. The optional `node tests/live.cjs` uses a temporary room on the deployed service with three isolated browser profiles and synthetic armies.
+Use Node 24 to run `node --test tests/rooms.cjs` against an in-memory database. With Playwright and Chrome, run `node tests/modes-browser.cjs` for shipboard missions and defence, then `node tests/campaign-launch.cjs` after a public build to check offline upgrades. The optional `node tests/lobby.cjs` checks joining, roster privacy, readiness and handoff. `node tests/live.cjs` checks shared play. Each uses a temporary room on the deployed service with three isolated browser profiles and synthetic armies.
 
 After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts*.cjs tests/validation*.cjs tests/battle-*.cjs` with Node 22 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters, army checks and battle tracking. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`. With the optional PDF dependencies on Windows, run `python tests/private_library.py` then `node tests/private-reader.cjs` to check generated text and scanned pages in a separate test library.
 

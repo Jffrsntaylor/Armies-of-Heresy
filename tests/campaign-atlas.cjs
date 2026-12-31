@@ -63,6 +63,7 @@ async function run(){
       for(const k of ["unchanged","classic","escaped","blocked","moved"])assert.equal(stats[k],true,k);
       assert.equal(stats.icons,9);
       await page.click("#campaign-open");
+      await page.click("#cp-home [data-cp=load]");
       const chart=page.locator("#cp-chart canvas");
       const caption=await chart.getAttribute("aria-label");
       assert.match(caption,/Holy relic present/);

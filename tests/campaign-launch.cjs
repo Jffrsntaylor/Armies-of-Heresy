@@ -65,6 +65,8 @@ async function main(){
       return ctx;
     };
     const check=async(p,game,controlled=true)=>{
+      await p.waitForSelector("#cp-home [data-cp=join]");
+      await p.click("#cp-home [data-cp=new]");
       await p.waitForSelector("#cp-chart canvas");
       const result=await p.evaluate(()=>[window.incoming,document.body.dataset.game,
         document.querySelector('meta[name="app-release"]').content,navigator.serviceWorker?.controller?.scriptURL]);

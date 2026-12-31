@@ -27,6 +27,7 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
     await p.waitForSelector("body[data-game="+game+"]:not(.loading) .card");
     const builder=await p.evaluate(()=>JSON.stringify(army));
     await click("#campaign-open");
+    await click("#cp-home [data-cp=new]");
     await el("#cp-chart canvas").waitFor();
     await tab(2);
     await field("roster").selectOption("0");
@@ -59,6 +60,9 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
   await act("full");
   await field("name").fill("Siege of Vesper");await field("name").blur();
   await field("roundLimit").fill("1");await field("roundLimit").blur();
+  await p.reload();
+  assert.equal(await field("name").inputValue(),"Siege of Vesper");
+  assert.equal(await field("roundLimit").inputValue(),"1");
   await tab(3);
   await field("commander").selectOption("p0");
   await field("location-p0u2").selectOption("omit");
@@ -125,6 +129,22 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
   assert.equal((await state()).state.winner,"p0");
   await act("exit");
   assert.equal(await p.evaluate(()=>JSON.stringify(army)),before);
+  await click("#campaign-open");
+  await p.selectOption("#cp-home [name=cp-edition]","hh");
+  await p.waitForSelector("body[data-game=hh]:not(.loading) #cp-home");
+  await p.locator("#cp-home [data-cp=load]").filter({hasText:"Siege of Vesper (imported)"}).first().click();
+  await el("#cp-chart canvas").waitFor();
+  assert.equal(await p.getAttribute("body","data-game"),"fifth");
+  assert.match(await el("#cp-head").innerText(),/Siege of Vesper \(imported\)/);
+  await act("exit");
+  await click("#campaign-open");
+  await p.selectOption("#cp-home [name=cp-edition]","tow");
+  await p.waitForSelector("body[data-game=tow]:not(.loading) #cp-home");
+  await p.setInputFiles("#cp-import",{name:"guard.campaign.json",mimeType:"application/json",buffer});
+  await el("#cp-chart canvas").waitFor();
+  assert.equal(await p.getAttribute("body","data-game"),"fifth");
+  assert.equal((await state()).state.winner,"p0");
+  await act("exit");
   console.log("Guard orbital loss, victory, selective landing, Battle Mode resume, 5–4 capture, replacement, final scoring, import and export passed");
   for(const game of ["hh","tow"]){
     await p.setViewportSize({width:game==="hh"?1280:360,height:800});

@@ -859,6 +859,7 @@ function handle(action,b) {
   switch(action) {
     case "cancel":modal.close();break;
     case "campaign":modal.close();Campaign.open();break;
+    case "return-lobby":modal.close();Campaign.returnLobby();break;
     case "checks":showChecks();break;
     case "issue":goToCheck(checks.issues[+b.dataset.index]);break;
     case "slot":goToCheck(checks.slots[+b.dataset.index]);break;
