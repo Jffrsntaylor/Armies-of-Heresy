@@ -54,6 +54,41 @@ The cards use the selected loadouts and points from the builder. A Guard platoon
 
 The appendix uses catalogue descriptions and labelled play summaries. It leaves private scans and OCR out of the document. Wait for **Ready offline** to finish loading community descriptions on the web. Missing definitions are flagged. Entries such as army options and off-table strikes can lack a model profile. The preview uses existing illustrations for the game and broad unit types.
 
+## Campaign mode
+
+![Imperial Guard transports above Vesper with an enemy fleet blocking the landing](assets/campaign-preview.png)
+
+Open **Campaign** beside the game tabs. Choose [40K fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/?campaign=fifth), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/?campaign=hh) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/?campaign=tow). Campaigns use original house rules for 2–4 players. Ground engagements use the game you selected. All players in a campaign use the same edition.
+
+### Play your first turn
+
+1. Open fifth edition. Under **Forces**, choose the Imperial Guard and Chaos Space Marines starters, then **Begin campaign**. In the default Relief scenario, the Guard fleet *Resolute* arrives above Vesper. Eight enemy units hold the surface. *Nightfall* blocks your landing.
+2. Choose **Engage Nightfall**. Pick a tactic for each fleet and either enter two dice or let the app roll. On a shared phone, hide your first order before passing the device. To try a decisive win, use Intercept and a 6 against Broadside and a 1.
+3. Once you hold orbit, **Land troops**. Choose which units go down. A platoon’s squads, its Conscripts and any dedicated transports can go to different places. Units left aboard travel with the fleet.
+4. Select **Fight** to open Battle Mode or enter a tabletop result. A 3–4 score becomes 5–4 with the default orbital bonus. Finish the battle, record enemy survivors and apply the result. The victor holds Vesper if no other hostile ground troops remain.
+5. Use **Units** to find the survivors, inspect damage, change a unit’s name or restore losses. Select **Move** on a fleet to plot its next jump. Tap a linked planet to preview the destination, or use the route list. **End turn** passes command. The final player’s turn triggers scoring.
+
+### Design a campaign
+
+* **System** sets 3–12 worlds, star colour, seed, layout, routes, orders per turn, round limit, victory target, orbital support and persistent casualties. **Frontier** starts each fleet at home. **Relief** starts the first two fleets in contested orbit. Choosing an opening position resets control and deployment.
+* **Worlds** sets names, terrain, coordinates, owners, defence and victory points. Terrain changes appearance. Edit each connection to create choke points. All planets need a route into the network.
+* **Forces** sets player names, colours, armies, home worlds and up to eight fleets per player. Each fleet has its own name, starting orbit, attack, armour and hull. Choose a saved roster for this edition or a starter. These are narrative examples. Review custom forces and mission limits with your group.
+* **Deploy** assigns units to a fleet or a planet. Leave out off-table options that should have no presence on the map. Campaigns take a snapshot of the armies. Later edits to a builder roster leave the campaign unchanged.
+
+Drag the 3D map to orbit. Pinch to zoom and move with two fingers to pan. On a computer use the wheel, arrow keys, Shift plus arrows and Home. Use the expand control for a full-screen map. Shields count units on the surface and ship symbols show how many units are aboard. Colours identify the players. If labels overlap, use the planet list and **Locate**.
+
+### Resolve battles and scoring
+
+Each order costs one action point. Moving crosses one route. In orbit both fleets roll D6 and add their tactic rating. Broadside uses twice attack and beats Screen. Screen uses twice armour and beats Intercept. Intercept uses attack plus armour and beats Broadside. The winning tactic adds 2 to the roll. The loser retreats and takes one damage, or two if behind by at least three. A tie damages both ships. Disabled fleets return home with their cargo.
+
+A hostile fleet blocks landings, embarkation, supply and scoring. Sole orbital control adds the configured bonus to ground VP. The surface owner adds its defence. A wipeout overrides the points result. Defeated survivors evacuate to a nearby friendly fleet. With persistent losses enabled, restore soldiers, damaged weapons and hulls at home or along a route of friendly worlds clear of hostile ships.
+
+**Standings** forecasts the end of the round. Only held worlds without enemy troops or active enemy fleets score. Highest total wins at the round limit or once any player reaches the target. Set the target to zero to play every round. A tied lead is a draw.
+
+### Save and share
+
+The folder in the campaign header opens **Campaigns**. Progress saves locally, including unfinished ground battles. Use **Export current campaign** and **Import file** to pass a copy between devices. Importing creates another save. There is no live sync. Export a backup before clearing browser storage. **Journal** saves a readable account of the campaign. Undo and redo cover the current session. Files include army choices, player names, unit records and notes. Private book scans stay out of campaign files.
+
 ## Battle mode
 
 Open a roster with at least one unit and select **Battle mode** above the list. Set the first player and optionally enter the opponent and mission. The app keeps a copy of the army you fielded. You can return to **Builder**, change the list and **Resume battle** with the original force intact.
@@ -132,13 +167,15 @@ The app calculates points and implements common defaults, swaps, min/max choices
 
 ## Sharing the project
 
-Share the source, original artwork, tests and font licenses. Keep **data/**, **.cache/**, PDFs, screenshots of books and personal roster exports local. Generated folders and PDFs are excluded by `.gitignore`. This project makes no claim to the names, game rules or catalogue contents. It is unaffiliated with Games Workshop.
+Share the source, original artwork, tests and font licenses. Keep **data/**, **.cache/**, PDFs, screenshots of books and personal roster and campaign exports local. Generated folders, exports and PDFs are excluded by `.gitignore`. This project makes no claim to the names, game rules or catalogue contents. It is unaffiliated with Games Workshop.
 
 GitHub Actions builds the Pages site on pushes to `main`. The build runs `python publish.py` against pinned community sources, checks the output and deploys only `dist/site/`. It never copies the desktop `data/` directory. The hosted app contains structured roster data and reference locations. The browser fetches the community descriptions directly from the pinned files on raw.githubusercontent.com, verifies their SHA-256 hashes and saves them for offline access. No roster contents are sent in those requests.
 
 The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided with their SIL Open Font License notices.
 
 ## Checks
+
+Run `node --test tests/campaign-state.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
 
 After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts*.cjs tests/validation*.cjs tests/battle-*.cjs` with Node 22 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters, army checks and battle tracking. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`. With the optional PDF dependencies on Windows, run `python tests/private_library.py` then `node tests/private-reader.cjs` to check generated text and scanned pages in a separate test library.
 

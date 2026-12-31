@@ -6,6 +6,7 @@ __pycache__/
 .venv/
 node_modules/
 *.army.json
+*.campaign.json
 *.ros
 *.rosz
 .DS_Store

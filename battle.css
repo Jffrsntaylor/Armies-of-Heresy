@@ -30,6 +30,10 @@
 .battle-heading button{color:var(--gold2)}
 .scores,.vp,.loss-control,.markers,.field-tools,.bulk-loss,.report-actions,.model-row{display:flex;align-items:center}
 .scores{gap:8px;margin:12px 0 18px}
+.ground-brief{margin:12px 0;padding:11px 12px;border:1px solid #9c7f50;background:linear-gradient(115deg,var(--wash),#14161a 95%);overflow-wrap:anywhere;font-size:14px}
+.ground-brief .battle-heading{justify-content:start;margin:0 0 6px;padding-bottom:5px;min-height:0}
+.ground-brief p{color:#ece3d2;white-space:pre-line;margin-bottom:8px}
+.ground-brief strong{display:block;font-size:16px;color:var(--gold2);margin-top:4px}
 .vp{flex-wrap:wrap;flex:1;min-width:0;justify-content:space-between;border:1px solid var(--line);background:linear-gradient(125deg,var(--wash),#14161a 95%);padding:7px 2px}
 .vp+.vp{background:linear-gradient(125deg,#452423,#17161a)}
 .vp span{flex:0 0 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;color:#e2d8c7;font-weight:550;padding:0 5px}
@@ -155,6 +159,18 @@
   #mast [data-battle=next]{grid-template-columns:1fr}
   #roster .bar{gap:6px}
   #roster .bar h2{font-size:14px}
+}
+@media(max-width:769px){
+  .in-ground-battle #battle-actions button{min-height:40px;gap:5px;font-size:14px;white-space:nowrap}
+  .in-ground-battle #battle-actions button span{display:inline!important}
+}
+@media(max-width:620px){
+  .in-ground-battle .brand{display:none}
+  .in-ground-battle .actions{flex:1;justify-content:space-between}
+  .in-ground-battle #battle-actions{flex:1;justify-content:space-evenly}
+}
+@media(max-width:360px){
+  .in-ground-battle #battle-actions button:not(:first-child) .icon{display:none}
 }
 @media(max-width:410px){
   #roster .bar h2,.in-battle .brand img{display:none}

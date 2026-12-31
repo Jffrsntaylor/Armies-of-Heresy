@@ -160,6 +160,8 @@ async function run(){
       await require("./links.cjs")(page);
       await require("./codex.cjs")(page);
       await require("./army-tools.cjs")(page);
+      await require("./campaign-battle.cjs")(page);
+      await require("./campaign.cjs")(page);
     }
     assert.deepEqual(errors,[]);
     console.log("Browser checks passed");

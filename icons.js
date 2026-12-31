@@ -1,5 +1,10 @@
 "use strict";
 const shapes = {
+  orbit:"M19 9a7.5 7.5 0 1 1-14 6 7.5 7.5 0 1 1 14-6ZM6 11C-7 24 12 16 18 11S22 4 17 6M10 10l1-2",
+  ship:"M12 2 22 19 12 15 2 19ZM12 2v13M7 21l5-2 5 2",
+  expand:"M3 9V3h6m6 0h6v6m0 6v6h-6m-6 0H3v-6",
+  aim:"M12 1v5m0 12v5M1 12h5m12 0h5M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M12 10v4m-2-2h4",
+  dice:"M3 3h18v18H3ZM7 7h1m8 0h1m-5 5h.5M7 17h1m8 0h1",
   swords:"M3 3l5 1 12 13-3 3L4 8zM14 20l6-6m-2 4 4 4M3 21l7-7m4-4 6-6 1-1-1 5-4 4M4 14l6 6",
   helm:"M4 12V9a8 8 0 0 1 16 0v3l1 2-2 6-4-1-3 3-3-3-4 1-2-6zM4 10l8 3 8-3M9 18v-3h6v3m-3-3v6M11 2v5m2-5v5",
   castle:"M3 21V4h3v3h3V4h2v6h2V4h2v3h3V4h3v17H3zm6 0v-4a3 3 0 0 1 6 0v4M6 11v2m12-2v2",

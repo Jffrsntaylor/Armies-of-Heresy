@@ -102,6 +102,8 @@ async function test(){
     await require("./links.cjs")(p);
     await require("./codex.cjs")(p,{publicBuild:true});
     await require("./army-tools.cjs")(p);
+    await require("./campaign-battle.cjs")(p,{publicBuild:true});
+    await require("./campaign.cjs")(p,{publicBuild:true});
     assert.deepEqual(errors,[]);
     console.log("Offline reopen, rules, layout and roster persistence passed",url);
   } finally {

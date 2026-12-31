@@ -778,10 +778,10 @@ function exportText(){
   }
   return text;
 }
-function download(ext,content){
+function download(ext,content,name=army.name){
   const url=URL.createObjectURL(new Blob([content],{type:"text/plain;charset=utf-8"}));
   const a=document.createElement("a");
-  a.href=url;a.download=army.name.replace(/[^\w \-]/g,"_")+ext;
+  a.href=url;a.download=name.replace(/[^\w \-]/g,"_")+ext;
   a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
   modal.close();
 }
@@ -858,6 +858,7 @@ function handle(action,b) {
   const u=getUnit(b.closest("[data-key]")?.dataset.key || active);
   switch(action) {
     case "cancel":modal.close();break;
+    case "campaign":Campaign.open();break;
     case "checks":showChecks();break;
     case "issue":goToCheck(checks.issues[+b.dataset.index]);break;
     case "slot":goToCheck(checks.slots[+b.dataset.index]);break;
@@ -987,7 +988,7 @@ function handle(action,b) {
 }
 
 document.addEventListener("click",e=>{
-  if(Codex.active())return;
+  if(Codex.active()||Campaign.active()||e.target.closest("#cp-dialog,#campaign"))return;
   if(!e.target.closest("#lookup"))hideHits();
   const b=e.target.closest("button");if(!b)return;
   const d=b.dataset;
@@ -1052,7 +1053,7 @@ document.addEventListener("change",e=>{
   if(e.target.id==="role"){filter=e.target.value;renderCatalogue();$("#units").scrollTop=0;}
 });
 document.addEventListener("keydown",e=>{
-  if(Codex.active())return;
+  if(Codex.active()||Campaign.active())return;
   if(modal.open||definition.open||$("#reader").open||!army||e.target.matches("input,select,textarea"))return;
   if(e.key==="/"){e.preventDefault();setPanel("reference");$("#look").focus();$("#look").select();}
   if((e.ctrlKey||e.metaKey)&&["z","y"].includes(e.key.toLowerCase())){
@@ -1060,4 +1061,14 @@ document.addEventListener("keydown",e=>{
     e.preventDefault();if(e.key==="y"||e.shiftKey)restore(redo,undo);else restore(undo,redo);
   }
 });
-switchGame(Object.hasOwn(games,store.game)?store.game:"hh");
+const campaignGame=new URLSearchParams(location.search).get("campaign");
+const launchCampaign=Object.hasOwn(games,campaignGame);
+switchGame(launchCampaign?campaignGame:Object.hasOwn(games,store.game)?store.game:"hh").then(()=>{
+  if(!army)return;
+  if(!launchCampaign){Campaign.reopen();return;}
+  try{
+    const url=new URL(location.href);url.searchParams.delete("campaign");
+    history.replaceState(null,"",url);
+  }catch{}
+  Campaign.open();
+});

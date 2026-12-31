@@ -8,7 +8,7 @@ const Battle=(()=>{
   const fallback=new Map();
   const playerNames={own:"Your turn",enemy:"Opponent’s turn"};
   const results={pass:"Passed",fail:"Failed",double1:"Double 1",double6:"Double 6"};
-  let match,units=[],state,selected,filterBy="All",past=[],future=[],builderFaction;
+  let match,units=[],state,selected,filterBy="All",past=[],future=[],builderFaction,campaign;
   const current=()=>units.find(u=>u.id===selected)||units[0];
   const data=u=>state.units[u.id];
   const alive=u=>S.remaining(u,state);
@@ -26,6 +26,10 @@ const Battle=(()=>{
     catch{return fallback.get(army.key);}
   }
   function persist(){
+    if(campaign){
+      campaign.onSave(structuredClone({selected,state}));
+      return;
+    }
     const text=JSON.stringify(match);
     try{localStorage.setItem(memoryKey(),text);fallback.delete(army.key);}
     catch{
@@ -42,6 +46,111 @@ const Battle=(()=>{
     b.innerHTML=icon("swords")+(saved&&!saved.finished?"Resume battle":"Battle mode");
     b.disabled=!army.units.length&&!saved;
     b.title=b.disabled?"Add a unit to start a battle":"Open Battle Mode";
+  }
+  // Campaign data may come from a shared file. Only accept counters that
+  // refer to this deployment and model slots present in this catalogue.
+  const only=(obj,keys)=>obj && typeof obj==="object" && !Array.isArray(obj) &&
+    Object.keys(obj).every(k=>keys.includes(k));
+  const amount=(x,max)=>Number.isSafeInteger(x)&&x>=0&&x<=max;
+  const text=(x,max)=>typeof x==="string"&&x.length<=max;
+  const side=x=>x==="own"||x==="enemy";
+  const persistent=(u,x)=>u.vehicle&&(x==="Immobilised"||x==="Weapon destroyed"||u.mounts?.some(m=>m.marker===x));
+  function conditionsFor(u){
+    const statuses=u.vehicle?
+      (game==="fifth"?["Shaken","Stunned","Weapon destroyed","Immobilised","Smoke used"]:["Immobilised","Weapon destroyed"]):
+      (game==="tow"?["Fleeing","In combat","Disrupted"]:["Pinned","Gone to ground","Falling back","In combat","Embarked"]);
+    if(u.mounts?.length)statuses.splice(statuses.indexOf("Weapon destroyed"),1);
+    return [...statuses,"In reserve","Destroyed"];
+  }
+  function validRow(u,row,live=false){
+    if(!only(row,live?["damage","status","done","destroyedAt"]:["damage","status"])||
+      !Array.isArray(row.status)||!row.status.every(x=>persistent(u,x)||(live&&conditionsFor(u).includes(x)))||
+      !row.damage||typeof row.damage!=="object"||Array.isArray(row.damage))return false;
+    const fresh={units:{[u.id]:{damage:{}}}};
+    return Object.entries(row.damage).every(([i,value])=>String(+i)===i&&
+      amount(+i,u.max-1)&&value>0&&amount(value,S.health(u,fresh,+i)));
+  }
+  function validDamage(u,row,remaining){
+    return !!u&&amount(remaining,u.max)&&(row==null||
+      (validRow(u,row)&&S.remaining(u,{units:{[u.id]:row}})===remaining));
+  }
+  function validProgress(progress,baseline,list){
+    if(!only(progress,["state","selected"]))return false;
+    const s=progress.state;
+    const phase=x=>S.phases(game).includes(x);
+    const turn=t=>t&&side(t.side)&&amount(t.round,Number.MAX_SAFE_INTEGER)&&t.round>0;
+    const ids=new Map(list.map(u=>[u.id,u]));
+    if(!only(s,["game","first","phase","round","side","layout","units","orders","score","log","objectives"])||
+      s.game!==game||s.layout!==2||!side(s.first)||!turn(s)||!phase(s.phase)||!ids.has(progress.selected)||
+      !s.units||Array.isArray(s.units)||Object.keys(s.units).length!==list.length||!only(s.score,["own","enemy"])||
+      !amount(s.score.own,9999999)||!amount(s.score.enemy,9999999))return false;
+    if(!Array.isArray(s.log)||!s.log.every(e=>only(e,["time","text"])&&text(e.time,100)&&text(e.text,2048))||
+      !Array.isArray(s.objectives)||!s.objectives.every(o=>only(o,["label","owner"])&&text(o.label,48)&&
+        (side(o.owner)||o.owner==="neutral"||o.owner==="contested"))||
+      !Array.isArray(s.orders)||!s.orders.every(o=>only(o,["from","to","result","order","rank"])&&
+        ids.has(o.to)&&ids.has(o.from)&&O.officer(ids.get(o.from))?.orders.includes(o.order)&&
+        O.rank(ids.get(o.from))===o.rank&&typeof o.result==="string"&&Object.hasOwn(results,o.result)))return false;
+    return list.every(u=>{
+      const row=s.units[u.id],floor=baseline.units[u.id];
+      if(!validRow(u,row,true)||!Array.isArray(row.done)||!row.done.every(phase)||
+        !floor.status.every(x=>row.status.includes(x))||
+        !Object.entries(floor.damage).every(([i,n])=>row.damage[i]>=n))return false;
+      const lost=!S.remaining(u,s);
+      return row.status.includes("Destroyed")===lost&&
+        (lost?only(row.destroyedAt,["side","round"])&&turn(row.destroyedAt)&&row.destroyedAt.round<=s.round:
+          !row.destroyedAt);
+    });
+  }
+  function deployedEntries(roster,forces){
+    const all=new Map(BattleUnits.build(db,roster).map(u=>[u.id,u]));
+    return forces.map(f=>{
+      const entry=all.get(f.source);
+      if(!entry||!text(f.name,256)||!f.name.trim()||!f.remaining||!validDamage(entry,f.damage,f.remaining))
+        throw Error("Unknown campaign unit or invalid model damage.");
+      all.delete(f.source); // Each card can only deploy once.
+      return Object.freeze({...entry,label:f.name});
+    });
+  }
+  function deployment(options){
+    const {roster,forces,saved,first="own",ownBonus=0,enemyBonus=0}=options;
+    if(!side(first)||roster.game!==game||!Array.isArray(forces)||!forces.length||
+       !amount(ownBonus,9999)||!amount(enemyBonus,9999))return null;
+    const list=deployedEntries(roster,forces),baseline=S.create(game,list,first);
+    for(const [i,u] of list.entries()){
+      const f=forces[i];
+      // Manual headcounts lack individual wounds. Restore those saves using
+      // Battle Mode's ordinary troops-first casualty allocation.
+      if(f.damage)Object.assign(baseline.units[u.id],structuredClone(f.damage));
+      else S.adjust(u,baseline,f.remaining-u.max);
+    }
+    if(saved!=null&&!validProgress(saved,baseline,list))return null;
+    return {list,baseline,ownBonus,enemyBonus};
+  }
+  function validCampaign(options){
+    try{return !!deployment(options);}catch{return false;}
+  }
+  function startCampaign(options,onSave,onExit){
+    if(match||typeof onSave!=="function"||typeof onExit!=="function")return false;
+    let setup;
+    try{setup=deployment(options);}catch{return false;}
+    if(!setup)return false;
+    const {list,baseline,ownBonus,enemyBonus}=setup;
+    const {roster,opponent,mission,briefing,forces,saved}=structuredClone(options);
+    const progress=saved||{state:{...structuredClone(baseline),layout:2,score:{own:0,enemy:0},objectives:[],log:[]}};
+    campaign={onSave,onExit,forces,baseline};
+    enter({roster,opponent,mission,operation:{briefing,ownBonus,enemyBonus},...progress},list);
+    return true;
+  }
+  function campaignResult(){
+    const losses=units.map(u=>{
+      const damage={damage:{...data(u).damage},status:data(u).status.filter(x=>persistent(u,x))};
+      return {source:u.id,remaining:alive(u),damage:damage.status.length||Object.keys(damage.damage).length?damage:null};
+    });
+    return {...state.score,losses};
+  }
+  function groundScore(saved){
+    const {score}=saved.state,{ownBonus,enemyBonus}=saved.operation;
+    return `Ground total · ${score.own+ownBonus} – ${score.enemy+enemyBonus} VP`;
   }
   function setup(previous){
     const saved=previous?`<p class="replace-match">Starting a new battle replaces the saved game. ${btn("download","Save its report","share")}</p>`:"";
@@ -63,6 +172,10 @@ const Battle=(()=>{
   function panels(on){
     Quick.reset();
     document.body.classList.toggle("in-battle",on);
+    document.body.classList.toggle("in-ground-battle",!!campaign);
+    const back=$('#battle-actions [data-battle="leave"]');
+    back.innerHTML=icon("back")+(campaign?"Campaign":"Builder");
+    back.title=campaign?"Save and return to the campaign":"Save and return to the army builder";
     for(const area of ["#catalogue","#roster"])$(area).hidden=on;
     for(const area of ["#command","#field","#battle-actions"])$(area).hidden=!on;
     $("#mast").setAttribute("aria-label",on?"Battle progress":"Army settings");
@@ -83,12 +196,12 @@ const Battle=(()=>{
     past=[];future=[];filterBy="All";
     panels(true);setPanel("roster");
     document.title=match.roster.name+" · Battle mode";
-    try{sessionStorage.setItem(resumeKey,army.key);}catch{}
+    if(!campaign)try{sessionStorage.setItem(resumeKey,army.key);}catch{}
     persist();paint();showUnit(current());
     $("#command-body").scrollTop=0;
     $("#battle-line").scrollTop=0;
     if(match.selected)reveal();
-    if(JSON.stringify(match.roster)!==JSON.stringify(army))notice("Resumed with the army you fielded. Builder edits are saved separately.");
+    if(!campaign&&JSON.stringify(match.roster)!==JSON.stringify(army))notice("Resumed with the army you fielded. Builder edits are saved separately.");
   }
   function reopen(){
     let resume;
@@ -98,16 +211,19 @@ const Battle=(()=>{
       if(saved&&!saved.finished)enter(saved);
     }
   }
-  function leave(){
+  function leave(result=null){
     persist();
-    try{sessionStorage.removeItem(resumeKey);}catch{}
+    const exit=campaign?.onExit;
+    if(!campaign)try{sessionStorage.removeItem(resumeKey);}catch{}
+    campaign=null;
     match=state=selected=null;past=[];future=[];units=[];
     panels(false);faction=builderFaction;
     $("#command-body").replaceChildren();$("#battle-line").replaceChildren();
     setPanel("roster");render();$("#sheet").scrollTop=0;
+    if(exit)exit(result);
   }
   function refresh(){
-    units=BattleUnits.build(db,match.roster,state);
+    units=campaign?deployedEntries(match.roster,campaign.forces):BattleUnits.build(db,match.roster,state);
     Quick.invalidate();
     paint();
   }
@@ -131,9 +247,9 @@ const Battle=(()=>{
     const steps=S.phases(game);
     const last=state.phase===steps.at(-1),next=steps[steps.indexOf(state.phase)+1];
     $("#mast").innerHTML=`<div class="battle-name">
-        <div class="edition"><i></i>Battle mode</div>
+        <div class="edition"><i></i>${campaign?"Campaign · Ground battle":"Battle mode"}</div>
         <h1>${esc(match.roster.name)}</h1>
-        <small>vs ${esc(match.opponent)}${match.mission?" · "+esc(match.mission):""}</small>
+        <small>${campaign?esc(match.mission)+" · ":""}vs ${esc(match.opponent)}${!campaign&&match.mission?" · "+esc(match.mission):""}</small>
       </div>
       <div class="turn-panel">
         <div class="turn-heading" aria-live="polite"><b>Round ${state.round}</b> · ${playerNames[state.side]}</div>
@@ -173,7 +289,13 @@ const Battle=(()=>{
     const tip=state.phase!=="Shooting"||state.side!=="own"?"Issued in your Shooting phase.":
       free?O.officer(free).name+" can issue a free order now.":
       state.orders.some(o=>o.result==="double6")?"Double 6 ended orders this phase.":"Issue senior orders first.";
-    $("#command-body").innerHTML=`<div class="battle-heading">Victory points</div>
+    const op=match.operation;
+    const brief=op?`<section class="ground-brief">
+      <div class="battle-heading">${icon("flag")}${esc(match.mission)}</div>
+      <p>${esc(op.briefing)}</p>
+      <div>Bonuses · You +${op.ownBonus} / Opponent +${op.enemyBonus}</div>
+      <strong aria-live="polite">${groundScore(match)}</strong></section>`:"";
+    $("#command-body").innerHTML=`${brief}<div class="battle-heading">${op?"Tabletop points":"Victory points"}</div>
       <div class="scores">${scores}</div>
       <div class="battle-heading">Objectives ${tiny("objective","Add objective","plus")}</div>
       ${objectives||btn("objective","Add objective","plus","","battle-link")}
@@ -235,6 +357,24 @@ const Battle=(()=>{
   function reveal(){
     $("#battle-line .selected")?.scrollIntoView({block:"nearest"});
   }
+  // Replacements are strategic orders. Restorations on the tabletop can
+  // only undo losses suffered in this engagement.
+  const starting=u=>campaign?S.remaining(u,campaign.baseline):u.max;
+  const startingHealth=(u,i)=>S.health(u,campaign.baseline,i);
+  function adjust(u,delta){
+    if(!campaign||delta<0){S.adjust(u,state,delta);return;}
+    for(let i=u.max-1;i>=0&&delta>0;i--){
+      if(S.health(u,state,i)||!startingHealth(u,i))continue;
+      S.wound(u,state,i,startingHealth(u,i));
+      delta--;
+    }
+  }
+  function oldLosses(u){
+    if(!campaign||!Object.keys(campaign.baseline.units[u.id].damage).length)return "";
+    const detail=u.max===1?startingHealth(u,0)+" / "+u.tracks[0].wounds+healthLabel(u):
+      starting(u)+" of "+u.max+" models";
+    return `<p class="battle-kit">Deployed with ${detail}. Restore earlier losses on the campaign map.</p>`;
+  }
   function line(){
     const filters={All:()=>true,Ready:u=>alive(u)&&!marked(u)&&!data(u).status.includes("In reserve"),
       Acted:u=>alive(u)&&marked(u),Reserves:u=>alive(u)&&data(u).status.includes("In reserve"),Lost:u=>!alive(u)};
@@ -252,7 +392,8 @@ const Battle=(()=>{
       const left=single?S.health(u,state,0):n,limit=single?u.tracks[0].wounds:u.max;
       const action=single?"single":"adjust",word=single?(hull(u)?"hull point":"wound"):"model";
       const harm=tiny(action,"Remove one "+word+" from "+u.label,"minus",`${id} data-amount="-1"${attr(!left,"disabled")}`);
-      const heal=tiny(action,"Restore one "+word+" to "+u.label,"plus",`${id} data-amount="1"${attr(left===limit,"disabled")}`);
+      const cap=campaign?(single?startingHealth(u,0):starting(u)):limit;
+      const heal=tiny(action,"Restore one "+word+" to "+u.label,"plus",`${id} data-amount="1"${attr(left>=cap,"disabled")}`);
       const statuses=[...s.status,...wounds(u)].map(x=>`<span>${esc(x)}</span>`).join("");
       const received=state.orders.find(o=>o.to===u.id);
       const badge=received?`<span>${esc(received.order)} · ${results[received.result]}</span>`:"";
@@ -268,6 +409,7 @@ const Battle=(()=>{
             `<div class="loss-control">${harm}<button data-battle="models" ${id} title="Track individual models">${left} / ${limit}${single?healthLabel(u):""}</button>${heal}</div>`}
           <button class="acted" aria-label="Mark ${esc(u.label)} as acted" title="Acted this phase" data-battle="mark" ${id} aria-pressed="${done}"${attr(!n,"disabled")}>${icon("check")}</button>
         </div>
+        ${isCurrent?oldLosses(u):""}
         ${detail?`<p class="battle-kit">${n!==u.max||s.status.some(x=>x.startsWith("Disabled · "))?"At deployment · ":""}${esc(detail)}</p>`:""}
         ${statuses||badge?`<div class="conditions">${statuses}${badge}</div>`:""}
         ${wave?due?`<p class="battle-kit">${esc(due)}</p>`:btn("wave","Send in the Next Wave","plus",id,"battle-link"):""}
@@ -295,7 +437,7 @@ const Battle=(()=>{
           const hp=S.health(u,state,k);
           left+=hp;
           if(hp&&minus===-1)minus=k;
-          if(hp<track.wounds)plus=k;
+          if(hp<track.wounds&&(!campaign||hp<startingHealth(u,k)))plus=k;
         }
         const command=(action,idx,amount)=>tiny("wound",action+" "+label,amount>0?"plus":"minus",
           `${id} data-index="${idx}" data-amount="${amount}" data-label="${esc(label)}"${attr(idx<0,"disabled")}`);
@@ -307,23 +449,20 @@ const Battle=(()=>{
     }
     const bulk=u.max>1?`<div class="bulk-loss"><b>${alive(u)} / ${u.max} models</b>
       ${btn("batch","−5 models","",id+attr(!alive(u),"disabled")+' data-amount="-5"')}
-      ${btn("batch","+5 models","",id+attr(alive(u)===u.max,"disabled")+' data-amount="5"')}</div>`:"";
+      ${btn("batch","+5 models","",id+attr(alive(u)>=starting(u),"disabled")+' data-amount="5"')}</div>`:"";
     dialog(hull(u)?"Hull points":"Wounds & casualties",`<p class="eyebrow">${esc(u.label)}</p>
-      ${hull(u)?"":"<p>Choose who takes the loss. Quick losses remove regular troops first.</p>"}${bulk}${rows}`,"Done",()=>modal.close(),false);
+      ${oldLosses(u)}${hull(u)?"":"<p>Choose who takes the loss. Quick losses remove regular troops first.</p>"}${bulk}${rows}`,"Done",()=>modal.close(),false);
   }
   function conditions(u){
-    const statuses=u.vehicle?
-      (game==="fifth"?["Shaken","Stunned","Weapon destroyed","Immobilised","Smoke used","In reserve"]:["Immobilised","Weapon destroyed","In reserve"]):
-      (game==="tow"?["Fleeing","In combat","Disrupted","In reserve"]:["Pinned","Gone to ground","Falling back","In combat","Embarked","In reserve"]);
-    if(u.mounts?.length)statuses.splice(statuses.indexOf("Weapon destroyed"),1);
-    statuses.push("Destroyed");
+    const statuses=conditionsFor(u);
+    const locked=x=>attr(campaign?.baseline.units[u.id].status.includes(x),"disabled");
     const mounts=(u.mounts||[]).map(m=>{
       const disabled=data(u).status.includes(m.marker);
-      return btn("toggle",m.label,disabled?"close":"",`data-id="${esc(u.id)}" data-status="${esc(m.marker)}" aria-pressed="${disabled}"`);
+      return btn("toggle",m.label,disabled?"close":"",`data-id="${esc(u.id)}" data-status="${esc(m.marker)}" aria-pressed="${disabled}"${locked(m.marker)}`);
     }).join("");
     const buttons=statuses.map(label=>{
       const on=data(u).status.includes(label);
-      return btn("toggle",label,on?"check":"",`data-id="${esc(u.id)}" data-status="${esc(label)}" aria-pressed="${on}"`);
+      return btn("toggle",label,on?"check":"",`data-id="${esc(u.id)}" data-status="${esc(label)}" aria-pressed="${on}"${locked(label)}`);
     }).join("");
     const carriers=units.filter(t=>t.attachedTo===u.id);
     const rules=game==="fifth"?(u.vehicle?["Armour Penetration","Vehicle Damage Table"]:["Morale Test","Pinning","Going to Ground","Regrouping"]):[];
@@ -333,6 +472,7 @@ const Battle=(()=>{
       <p>Clear these markers when their effects end.</p>
       <div class="markers">${buttons}</div>
       ${mounts?`<p>Mark a destroyed or spent weapon to remove it from the weapon table.</p><div class="markers disabled-guns">${mounts}</div>`:""}
+      ${campaign?.baseline.units[u.id].status.length?"<p>Use replacements on the campaign map to repair earlier damage.</p>":""}
       ${S.canWave(u,units,state)?`<p>At the start of your turn, use Destroyed to withdraw this squad. ${quickRule("Send in the Next Wave","Send in the Next Wave")}</p>`:""}
       ${links?`<div class="markers">${links}</div>`:""}
       <p class="check-footer">Destroyed removes every model. Undo restores the previous damage state.</p>`,"Done",()=>modal.close(),false);
@@ -397,12 +537,17 @@ const Battle=(()=>{
         });
       });
   }
-  function reportText(saved){
+  function reportText(saved,final=false){
     const {state:s,roster,mission,opponent}=saved;
     const players={own:roster.name,enemy:opponent,neutral:"Neutral",contested:"Contested"};
     const lines=[games[roster.game],roster.name+" vs "+opponent,mission,
       `Round ${s.round} · ${playerNames[s.side]} · ${s.phase}`,
-      `Victory points · ${s.score.own} – ${s.score.enemy}`,saved.finished?"Battle ended":"In progress",""];
+      `Victory points · ${s.score.own} – ${s.score.enemy}`];
+    if(saved.operation){
+      const {briefing,ownBonus,enemyBonus}=saved.operation;
+      lines.push(briefing,`Campaign bonuses · +${ownBonus} / +${enemyBonus}`,groundScore(saved));
+    }
+    lines.push(final?"Ground battle result":saved.finished?"Battle ended":"In progress","");
     for(const o of s.objectives)lines.push(o.label+" · "+players[o.owner]);
     lines.push("","Force remaining");
     for(const u of (match===saved?units:BattleUnits.build(db,roster,s))){
@@ -416,12 +561,15 @@ const Battle=(()=>{
   }
   function report(saved,finish=false){
     const ending=finish?"End battle?":"Battle report";
-    const content=`<div class="report-actions">${btn("download","Save report","share")}
+    const final=!!campaign&&finish;
+    const content=`<div class="report-actions">${btn("download","Save report","share",final?'data-final="yes"':"")}
       ${saved.finished&&army.units.length?btn("replace","New battle","swords"):""}</div>
-      ${finish?"<p>End play and keep the report until you start another battle with this roster.</p>":""}
-      <div class="report-text">${esc(reportText(saved))}</div>`;
-    dialog(ending,content,finish?"End battle":"Close",()=>{
+      ${finish?(campaign?"<p>Return the tabletop score and casualties to the campaign. Bonuses are applied there. Save the report now to keep a copy.</p>":
+         "<p>End play and keep the report until you start another battle with this roster.</p>"):""}
+      <div class="report-text">${esc(reportText(saved,final))}</div>`;
+    dialog(ending,content,finish?(campaign?"Return result":"End battle"):"Close",()=>{
       modal.close();
+      if(finish&&campaign){leave(campaignResult());return;}
       if(finish){match.finished=true;const completed=match;leave();report(completed);}
     },finish);
   }
@@ -435,10 +583,12 @@ const Battle=(()=>{
       else if(army.units.length)setup();
       return;
     }
-    if(action==="replace"){setup(true);return;}
+    if(action==="replace"&&!match){setup(true);return;}
     if(action==="download"){
       const saved=match||read();
-      if(saved)download(".battle.txt",reportText(saved));
+      const final=!!campaign&&d.final==="yes";
+      if(saved)download(".battle.txt",reportText(saved,final),saved.roster.name);
+      if(final)report(saved,true);
       return;
     }
     if(!match)return;
@@ -457,7 +607,7 @@ const Battle=(()=>{
         break;
       case "score":
         mutate(()=>{
-          state.score[d.side]=Math.max(0,state.score[d.side]+delta);
+          state.score[d.side]=Math.max(0,Math.min(9999999,state.score[d.side]+delta));
           return player(d.side)+(delta>0?" +1":" −1")+" VP · "+state.score.own+" – "+state.score.enemy;
         });
         break;
@@ -490,11 +640,12 @@ const Battle=(()=>{
       case "status":conditions(u);break;
       case "orders":orders(u);break;
       case "wave":
-        dialog("Send in the Next Wave",`<p>Return ${esc(u.label)} at full strength from your own board edge at the start of this turn. This clears its damage and status markers.</p>`,"Return squad",()=>{
+        dialog("Send in the Next Wave",`<p>Return ${esc(u.label)} at ${campaign?"campaign deployment":"full"} strength from your own board edge at the start of this turn. This clears damage and status markers from this battle.</p>`,"Return squad",()=>{
           modal.close();
           mutate(()=>{
             const error=S.wave(u,units,state);
             if(error){notice(error);return;}
+            if(campaign)state.units[u.id]=structuredClone(campaign.baseline.units[u.id]);
             filterBy="All";
             return u.label+" · Returned at full strength from reserve";
           });
@@ -509,7 +660,8 @@ const Battle=(()=>{
         break;
       case "toggle":
         mutate(()=>{
-          S.toggle(u,state,d.status);
+          if(campaign&&d.status==="Destroyed"&&!alive(u))adjust(u,u.max);
+          else S.toggle(u,state,d.status);
           return u.label+" · "+(data(u).status.includes(d.status)?"":"Cleared ")+d.status;
         });
         conditions(u);break;
@@ -519,9 +671,10 @@ const Battle=(()=>{
         mutate(()=>{
           if(action==="adjust"||action==="batch"){
             const before=alive(u);
-            S.adjust(u,state,delta);
+            adjust(u,delta);
             return u.label+" · "+Math.abs(alive(u)-before)+(delta>0?" restored":" lost")+" · "+alive(u)+" remaining";
           }
+          if(campaign&&delta>0&&S.health(u,state,index)>=startingHealth(u,index))return;
           S.wound(u,state,index,delta);
           const left=hull(u)?S.health(u,state,index)+" HP":alive(u);
           return u.label+(d.label?" · "+d.label:"")+(delta>0?" +1":" −1")+(hull(u)?" hull point":" wound")+" · "+left+" remaining";
@@ -536,5 +689,6 @@ const Battle=(()=>{
     if(!u)return;
     filterBy="All";showUnit(u);reveal();persist();setPanel("reference");
   }
-  return {active:()=>!!match,deployed:()=>match?units:null,inspect,handle,forget,setButton,refresh,reopen,sheet,weaponTable};
+  return {active:()=>!!match,deployed:()=>match?units:null,inspect,handle,forget,setButton,refresh,reopen,sheet,weaponTable,
+    startCampaign,validCampaign,validDamage};
 })();

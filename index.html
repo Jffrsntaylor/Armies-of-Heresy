@@ -7,15 +7,17 @@
   <link rel="stylesheet" href="style.css">
   <link rel="stylesheet" href="battle.css">
   <link rel="stylesheet" href="codex.css">
+  <link rel="stylesheet" href="campaign.css">
   <link rel="icon" href="assets/seal.svg">
 </head>
 <body>
   <header>
     <div class="brand"><img src="assets/seal.svg" alt="">Armies of Heresy</div>
-    <nav id="systems" aria-label="Game system">
+    <nav id="systems" aria-label="Game system and campaign">
       <button data-game="hh"><i data-icon="helm"></i><span>The Horus Heresy</span></button>
       <button data-game="fifth" title="Warhammer 40,000 · 5th Edition"><i data-icon="bolt"></i><span>40K · 5th</span></button>
       <button data-game="tow"><i data-icon="castle"></i><span>The Old World</span></button>
+      <button id="campaign-open" data-action="campaign" title="Campaign mode"><i data-icon="orbit"></i><span>Campaign</span></button>
     </nav>
     <div class="actions">
       <button id="offline" hidden aria-label="Offline access" title="Offline access"><i data-icon="offline"></i><span>Offline</span></button>
@@ -99,6 +101,9 @@
   <dialog id="modal"></dialog>
   <input type="file" id="import" accept=".json" hidden>
   <article id="print"></article>
+  <section id="campaign" aria-label="Campaign mode" hidden></section>
+  <dialog id="cp-dialog" aria-labelledby="cp-dialog-title"></dialog>
+  <input type="file" id="cp-import" accept=".json" hidden>
   <section id="codex" hidden aria-label="Personalised codex">
     <div id="cd-top">
       <button data-cd="close" title="Return to the builder"><i data-icon="back"></i><span>Builder</span></button>
@@ -134,6 +139,10 @@
   <script src="codex-layout.js"></script>
   <script src="codex.js"></script>
   <script src="quick.js"></script>
+  <script src="campaign-state.js"></script>
+  <script src="campaign-data.js"></script>
+  <script src="campaign-map.js"></script>
+  <script src="campaign.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

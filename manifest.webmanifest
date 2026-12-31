@@ -1,7 +1,7 @@
 {
   "name": "Armies of Heresy",
   "short_name": "Armies",
-  "description": "Build and reference Horus Heresy, Warhammer 40,000 5th Edition and Old World armies offline.",
+  "description": "Build armies, fight battles and play multi-world campaigns offline in Horus Heresy, Warhammer 40,000 5th Edition and The Old World.",
   "id": "./",
   "start_url": "./",
   "scope": "./",
