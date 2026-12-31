@@ -133,6 +133,7 @@ async function run(){
         await loaded();await click("#close-book");
       }
       await require("./guard.cjs")(page);
+      await require("./battle.cjs")(page);
       await action("new");await $("#side").selectOption("Xenos");
       await selectArmy("Necrons");await add("Necron Warriors");
       assert.equal(await $(".budget b").textContent(),"65");

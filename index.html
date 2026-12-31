@@ -5,6 +5,7 @@
   <meta name="viewport" content="width=device-width,initial-scale=1">
   <title>Armies of Heresy</title>
   <link rel="stylesheet" href="style.css">
+  <link rel="stylesheet" href="battle.css">
   <link rel="icon" href="assets/seal.svg">
 </head>
 <body>
@@ -20,6 +21,11 @@
       <button data-action="library" title="Saved rosters"><i data-icon="folder"></i><span>My rosters</span></button>
       <button data-action="export" title="Export or print"><i data-icon="share"></i><span>Export</span></button>
       <button class="primary" data-action="new"><i data-icon="plus"></i>New roster</button>
+      <div id="battle-actions" hidden>
+        <button data-battle="leave" title="Save and return to the army builder"><i data-icon="back"></i>Builder</button>
+        <button data-battle="report" title="Battle report" aria-label="Battle report"><i data-icon="scroll"></i><span>Report</span></button>
+        <button data-battle="finish" title="End battle" aria-label="End battle"><i data-icon="flag"></i><span>End battle</span></button>
+      </div>
     </div>
   </header>
   <section id="mast" aria-label="Army settings"></section>
@@ -41,6 +47,7 @@
     </section>
     <section id="roster" class="panel">
       <div class="bar"><i data-icon="scroll"></i><h2>Army roster</h2><span id="unit-count"></span>
+        <button id="battle-open" data-battle="open"><i data-icon="swords"></i>Battle mode</button>
         <div class="tools">
           <button data-action="undo" title="Undo last change (Ctrl+Z)" aria-label="Undo"><i data-icon="undo"></i></button>
           <button data-action="redo" title="Redo (Ctrl+Y)" aria-label="Redo"><i data-icon="redo"></i></button>
@@ -49,6 +56,21 @@
       </div>
       <button id="checks" data-action="checks" aria-haspopup="dialog" hidden></button>
       <div id="army" class="scroll"></div>
+    </section>
+    <section id="command" class="panel" aria-label="Battle command" hidden>
+      <div class="bar"><i data-icon="flag"></i><h2>Command</h2></div>
+      <div class="scroll" id="command-body"></div>
+    </section>
+    <section id="field" class="panel" aria-label="Battle units" hidden>
+      <div class="bar"><i data-icon="swords"></i><h2>Battle line</h2><span id="strength"></span>
+        <div class="tools">
+          <button data-battle="undo" title="Undo battle action" aria-label="Undo battle action"><i data-icon="undo"></i></button>
+          <button data-battle="redo" title="Redo battle action" aria-label="Redo battle action"><i data-icon="redo"></i></button>
+          <button data-battle="note" title="Add battle note" aria-label="Add battle note"><i data-icon="edit"></i></button>
+        </div>
+      </div>
+      <div id="battle-filters"></div>
+      <div class="scroll" id="battle-line"></div>
     </section>
     <aside id="reference">
       <section id="sheet" class="paper scroll" aria-label="Unit and rule details"></section>
@@ -77,6 +99,10 @@
   <script src="references.js"></script>
   <script src="icons.js"></script>
   <script src="reader.js"></script>
+  <script src="battle-units.js"></script>
+  <script src="battle-state.js"></script>
+  <script src="battle-orders.js"></script>
+  <script src="battle.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

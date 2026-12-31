@@ -11,7 +11,9 @@ from urllib.parse import quote
 
 from prepare import ROOT, SOURCES, catalogue, fetch, write_data
 
+BATTLE = ("battle.js", "battle.css", "battle-units.js", "battle-state.js", "battle-orders.js")
 STATIC = (
+    *BATTLE,
     "style.css", "engine.js", "validation.js", "references.js", "icons.js", "app.js", "reader.js",
     "assets/battles.png", "assets/imperium.png", "assets/portraits.png",
     "assets/fifth-portraits.png", "assets/seal.svg", "assets/cinzel.woff2",
@@ -70,7 +72,7 @@ def verify(folder, *, previous=False):
     found = {p.relative_to(folder).as_posix() for p in folder.rglob("*") if p.is_file()}
     expected = PAGES | {"sw.js"}
     if previous:
-        expected -= {"references.js", "validation.js"} - found
+        expected -= {"references.js", "validation.js", *BATTLE} - found
     if found != expected or any(p.is_symlink() for p in folder.rglob("*")):
         raise ValueError("Unexpected files or links in the Pages artifact")
     for game in SOURCES:

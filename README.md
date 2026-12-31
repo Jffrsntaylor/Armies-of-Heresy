@@ -31,6 +31,19 @@ For manual setup, run `python prepare.py` from this folder, then open `index.htm
 5. The parchment shows the selected profile. Use **Wargear** or **Equipment** to jump to the loadout. Expand a rule or item with **+**. Tap a dotted underline to read a definition. **Back** retraces linked rules and **×** or Escape returns to the same spot on the sheet. Press **/** to search across the active game.
 6. **My rosters** lists saved armies and imports roster JSON. **Export** saves editable JSON, plain text, or a printable list. Browser storage is specific to this browser profile and location. Export JSON backups before moving the folder, changing browsers or clearing browser data.
 
+## Battle mode
+
+Open a roster with at least one unit and select **Battle mode** above the list. Set the first player and optionally enter the opponent and mission. The app keeps a copy of the army you fielded. You can return to **Builder**, change the list and **Resume battle** with the original force intact.
+
+* **Next phase** moves through both players' turns. The check beside a unit marks it as having acted this phase. Use the filters to find units that are ready, have acted, are in reserve or have been lost.
+* **−** removes a model, starting with regular troops. **+** restores a casualty. Tap the count or **Wounds** to choose a specific model, including a wounded officer or gun crew. **Status** tracks conditions and vehicle damage. Clear these markers when their effects expire. Undo and redo are separate from the builder.
+* **Command** tracks both scores, objective control and the battle log. Tap a score to enter a number directly. Set scores according to the mission. **Report** saves the log and surviving strength as a text file.
+* **End battle** saves a final report. Each roster has one local battle slot, including its report, until you replace it or delete the roster. Roster JSON exports contain the army list only. Play progress stays in the current browser.
+
+The turn and casualty tools work across all three games. Heresy and Old World track each roster entry as a unit. Fifth-edition Imperial Guard has additional support for separate platoon squads, transports and squadron vehicles. **Weapons in play** adjusts weapons assigned to models as they fall. Equipment without an individual owner keeps its original count. Use **Damage** on a Guard vehicle to mark a weapon destroyed or spent. A grouped mount affects its linked profiles together. The reference sheet keeps the original profiles and starting wargear available.
+
+In your **Shooting** phase, open an officer, select an order and target, then record the result of the tabletop test. Check range and line of sight at the table. Company officers act before platoon officers, with Bastonne last. A double 1 unlocks a free order immediately. A double 6 ends orders for that phase. For Conscripts equipped with **Send in the Next Wave**, use **Destroyed** when the squad is removed. A return action appears at the next friendly Movement phase.
+
 ## Linked rules
 
 Try **Deep Strike → Deep Strike Assault** in Heresy, **Junior Officer → First Rank, FIRE! Second Rank, FIRE! → Orders** in 40K, or **Fireball → Flaming Attacks** in The Old World. Search also understands terms like **Heavy 3** and **FRFSRF**. In the local fifth-edition library, **View original** opens a matched book entry when available.
@@ -89,6 +102,6 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts.cjs tests/validation.cjs` with Node 20 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters and army checks. This also reports unresolved supplement references. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
+After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts.cjs tests/validation.cjs tests/battle-units.cjs tests/battle-state.cjs tests/battle-orders.cjs` with Node 20 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters, army checks and battle tracking. This also reports unresolved supplement references. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
 
 For the web version run `python publish.py`, `node --test tests/public.cjs` and `node tests/pages.cjs`. The last test serves the public folder on localhost, loads the references in Chrome and reopens the app offline. Set `PAGES_URL` to test a deployed copy.

@@ -105,6 +105,7 @@ function refreshDescriptions() {
   index=null;
   base.clear();
   evaluateRoster();
+  if(Battle.active())Battle.refresh();
   const scroll=$("#sheet").scrollTop;
   renderSheet();
   $("#sheet").scrollTop=scroll;
@@ -126,6 +127,7 @@ function openRoster(r) {
   $("#look").value=""; hideHits();
   setPanel(first?"roster":"catalogue"); save(); render();
   for(const area of $$(".scroll")) area.scrollTop=0;
+  Battle.reopen();
 }
 function clearSelection(){
   editor=lookup=preview=active=null;
@@ -235,6 +237,7 @@ function render(){
   $('[data-action="undo"]').disabled=!undo.length;
   $('[data-action="redo"]').disabled=!redo.length;
   renderCatalogue();renderArmy();renderSheet();
+  Battle.setButton();
 }
 function catalogueGroups() {
   const f=getFaction(faction), q=Army.fold($("#query").value);
@@ -428,7 +431,7 @@ const isStat=p=>["Model","Unit","Vehicle","Fortification","Knights and Titans","
 const definition=$("#definition");
 let refs, trail=[];
 function termButton(entry,fid,name=entry.item.name,style="term"){
-  return `<button class="${style}" data-ref="${entry.num}" data-fid="${esc(fid)}" aria-haspopup="dialog">${esc(name)}</button>`;
+  return `<button type="button" class="${style}" data-ref="${entry.num}" data-fid="${esc(fid)}" aria-haspopup="dialog">${esc(name)}</button>`;
 }
 function linked(text,owner,fid,field=""){
   const value=String(text||"").replaceAll("**","").replace(/\[\[([^\]]+)\]\]/g,"$1");
@@ -569,9 +572,9 @@ function unitSheet(r,fid,part=null) {
     if(selected)return `<button class="back" data-action="platoon">${icon("back")}Back to ${esc(n.name)}</button>`+
       unitSheet(selected.report,fid,selected);
   }
-  const role=part?part.label===n.name?"Platoon squad":n.name:n.role;
+  const role=part?.group || (part?part.label===n.name?"Platoon squad":n.name:n.role);
   const head=`<div class="sheet-heading">${art(n,fid)}<div class="eyebrow">${icon(roleIcon(role))}${esc(role)}</div>
-    <h2>${esc(part?.label||n.name)}</h2><div class="meta">${r.squads?"Platoon total · ":""}${points(r.cost)}${r.models?" &nbsp;·&nbsp; "+r.models+" model"+(r.models===1?"":"s"):""}</div></div>
+    <h2>${esc(part?.label||n.name)}</h2><div class="meta">${r.squads?"Platoon total · ":""}${points(r.cost)}${part?.tracks?" · Starting strength "+part.max:r.models?" &nbsp;·&nbsp; "+r.models+" model"+(r.models===1?"":"s"):""}</div></div>
     ${preview&&!lookup&&!part?`<button class="add-sheet" data-action="add" data-id="${preview}">${icon("plus")}Add to roster</button>`:""}`;
   if(r.squads)return head+Books.codex(n,fid)+platoonOverview(r,fid)+cite(n.source);
   const stats=r.profiles.filter(isStat);
@@ -582,17 +585,18 @@ function unitSheet(r,fid,part=null) {
     if(n.kind==="item" && !n.children?.length&&!n.profiles?.length&&!n.rules?.length&&!/^(none|no |default)/i.test(n.name))
       plain.set(n.name,(plain.get(n.name)||0)+copies);
   }
-  const additions=getUnit(active)?.extras || [];
+  const additions=part?.extras || getUnit(active)?.extras || [];
   const items=equipment.map(p=>disclosure(p.name,description(p,fid)+referenceLinks(p,fid),"gear",p.type==="Wargear Item"?0:p.count)).join("")+
     [...plain].map(([s,count])=>`<div class="plain">${count>1?count+"× ":""}${linked(s,n,fid,"gear")}</div>`).join("")+
-    (!preview&&!lookup&&!part?additions.map(e=>`<div class="plain">${e.qty}× ${esc(e.name)} · ${points(e.qty*e.cost)}</div>`).join(""):"");
+    (part?.extras || !preview&&!lookup&&!part?additions.map(e=>`<div class="plain">${e.qty}× ${esc(e.name)} · ${points(e.qty*e.cost)}</div>`).join(""):"");
   return head+`
     ${part && n.name==="Conscripts"?'<p class="squad-help">20–50 Conscripts · 4 pts each</p>':""}
     <div class="sheet-links">${Books.codex(n,fid)}${items?`<button class="book-link" data-action="gear">${icon("swords")}${game==="tow"?"Equipment":"Wargear"}</button>`:""}</div>
     ${stats.length?statTables(stats,fid):""}
+    ${part?.tracks?Battle.weaponTable(part):""}
     ${meta.map(p=>`<div class="traits">${Object.entries(p.stats).map(([k,v])=>`<span><b>${esc(k)}</b> ${linked(v,p,fid,k)}</span>`).join("")}</div>`).join("")}
     ${r.rules.length?`<h3>${icon("book")}Special rules</h3>${r.rules.map(p=>disclosure(p.name,description(p,fid)+referenceLinks(p,fid),"rule")).join("")}`:""}
-    ${items?`<h3 id="gear-title">${icon("swords")}${game==="tow"?"Equipment":"Wargear"}</h3>${items}`:""}
+    ${items?`<h3 id="gear-title">${icon("swords")}${part?.tracks?"Starting ":""}${game==="tow"?"Equipment":"Wargear"}</h3>${items}`:""}
     ${cite(n.source)}`;
 }
 function renderSheet(){
@@ -605,6 +609,8 @@ function renderSheet(){
       (kind==="unit"?unitSheet(baseline(id),lookup.force||faction):
         `<div class="eyebrow">${esc(lookup.info)}</div><h2>${esc(item.name)}</h2><div class="full-text">${description(item,faction)}</div>
         ${referenceLinks(item,faction)}`);
+  } else if (Battle.active()) {
+    html=Battle.sheet();
   } else if (preview || u) {
     html=unitSheet(preview?baseline(preview):evaluated.get(u.key),preview?faction:u.faction);
   } else html=`<div class="empty"><h2>Unit details</h2><p>Select a unit in the catalogue or roster to see its profile, equipment and rules.</p></div>`;
@@ -658,9 +664,9 @@ function chooseHit(i){
   $("#look").value=lookup.name;renderSheet();$("#sheet").scrollTop=0;
 }
 
-function dialog(title,body,submit,handler) {
+function dialog(title,body,submit,handler,showCancel=true) {
   modal.innerHTML=`<form><div class="bar"><h2>${esc(title)}</h2>${tools("cancel","close","Close dialog",'type="button"')}</div><div class="modal-body">${body}</div>
-    ${submit?`<div class="footer"><button type="button" data-action="cancel">Cancel</button><button class="primary" type="submit">${esc(submit)}</button></div>`:""}</form>`;
+    ${submit?`<div class="footer">${showCancel?'<button type="button" data-action="cancel">Cancel</button>':""}<button class="primary" type="submit">${esc(submit)}</button></div>`:""}</form>`;
   modal.querySelector("form").onsubmit=e=>{
     e.preventDefault();
     if(handler)handler(Object.fromEntries(new FormData(e.target)));
@@ -858,7 +864,8 @@ function handle(action,b) {
     case "load":modal.close();switchGame(store.lists.find(r=>r.key===b.dataset.key).game,b.dataset.key);break;
     case "delete":{
       const r=store.lists.find(x=>x.key===b.dataset.key);
-      dialog("Delete roster?",`<p>Permanently remove ${esc(r.name)} from this browser?</p>`,"Delete",()=>{
+      dialog("Delete roster?",`<p>Permanently remove ${esc(r.name)} and any saved battle for it from this browser?</p>`,"Delete",()=>{
+        Battle.forget(r.key);
         store.lists=store.lists.filter(x=>x!==r);
         if(store.current[r.game]===r.key)delete store.current[r.game];
         save();library();
@@ -938,6 +945,8 @@ document.addEventListener("click",e=>{
   if(!e.target.closest("#lookup"))hideHits();
   const b=e.target.closest("button");if(!b)return;
   const d=b.dataset;
+  if(d.battle){Battle.handle(d.battle,b);return;}
+  if(Battle.active() && (d.game||d.force||d.preview||d.role||d.action&&!["cancel","gear","books","back","platoon","squad","previous-rule","close-rule"].includes(d.action)))return;
   if(d.game){if(d.game!==game||document.body.classList.contains("loading"))switchGame(d.game);return;}
   if(!army||document.body.classList.contains("loading"))return;
   if(d.ref!==undefined){showDefinition(b);return;}
@@ -995,6 +1004,7 @@ document.addEventListener("keydown",e=>{
   if(modal.open||definition.open||$("#reader").open||!army||e.target.matches("input,select,textarea"))return;
   if(e.key==="/"){e.preventDefault();setPanel("reference");$("#look").focus();$("#look").select();}
   if((e.ctrlKey||e.metaKey)&&["z","y"].includes(e.key.toLowerCase())){
+    if(Battle.active()){e.preventDefault();Battle.handle(e.key==="y"||e.shiftKey?"redo":"undo");return;}
     e.preventDefault();if(e.key==="y"||e.shiftKey)restore(redo,undo);else restore(undo,redo);
   }
 });
