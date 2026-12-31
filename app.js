@@ -89,6 +89,7 @@ async function switchGame(next, key=null) {
   }
   game=next;
   db=window.catalogues[game];
+  refs=References.create(db,game);
   base.clear(); index=null;
   $("#library-button").hidden=!Books.available();
   $("#look").placeholder=Books.available()?"Search rules, units, book pages…":"Search rules, units, equipment…";
@@ -100,12 +101,17 @@ async function switchGame(next, key=null) {
 }
 function refreshDescriptions() {
   if(!army||document.body.classList.contains("loading"))return;
+  refs=References.create(db,game);
   index=null;
   base.clear();
   evaluateRoster();
   const scroll=$("#sheet").scrollTop;
   renderSheet();
   $("#sheet").scrollTop=scroll;
+  if(definition.open){
+    trail.at(-1).scroll=$("#definition .paper").scrollTop;
+    renderDefinition();
+  }
   if(!$("#hits").hidden)suggest();
 }
 function openRoster(r) {
@@ -323,31 +329,91 @@ function renderEditor(u,r) {
     <div class="edit-actions"><button data-action="extra">${icon("plus")}Custom item</button><button data-action="inspect">${icon("eye")}Details</button><button data-action="edit">Done ${icon("check")}</button></div></div>`;
 }
 const isStat=p=>["Model","Unit","Vehicle","Fortification","Knights and Titans","Walker Vehicle","Super-Heavy Walker","Super-Heavy Vehicle"].includes(p.type)&&Object.keys(p.stats).some(k=>/^(M|Move|WS|BS|A|HP|W|T|S|Ld|Armour|Front|Movement)$/i.test(k));
-const textBlock = text=>esc(text||window.Offline?.missing()||"The catalogue has no description for this entry. Check the corresponding army book.").replaceAll("**","").replace(/\[\[([^\]]+)\]\]/g,"$1").replace(/\n/g,"<br>");
-const cite = src=>src?`<p class="source">${esc(src)}</p>`:"";
-function infoRows(p,stats=p.stats) {
-  return `<dl>${Object.entries(stats).filter(([,v])=>v||v===null).map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${textBlock(v)}</dd></div>`).join("")}</dl>`+cite(p.source)+weaponTerms(p);
+const definition=$("#definition");
+let refs, trail=[];
+function termButton(entry,fid,name=entry.item.name,style="term"){
+  return `<button class="${style}" data-ref="${entry.num}" data-fid="${esc(fid)}" aria-haspopup="dialog">${esc(name)}</button>`;
 }
-// A weapon's Type column carries several independent rules, often with a shot count.
-let fifthTerms;
-function weaponTerms(p) {
-  if(game!=="fifth"||p.type!=="Weapons"||!p.stats.Type)return "";
-  if(!fifthTerms){
-    fifthTerms=new Map();
-    for(const r of Object.values(db.rules)){
-      const key=Army.fold(r.name);
-      if(!fifthTerms.has(key)||r.source?.includes("Rulebook"))fifthTerms.set(key,r);
-    }
+function linked(text,owner,fid,field=""){
+  const value=String(text||"").replaceAll("**","").replace(/\[\[([^\]]+)\]\]/g,"$1");
+  let html="",end=0;
+  for(const m of refs.links(value,{owner,force:getFaction(fid)?.name,field})){
+    const name=value.slice(m.start,m.end);
+    html+=esc(value.slice(end,m.start))+termButton(m.entry,fid,name);
+    end=m.end;
   }
-  const terms=new Set();
-  for(const part of p.stats.Type.split(/[,;\n]/)){
-    const key=Army.fold(part.replace(/\s*\([^)]*\)/g,"")).replace(/\s+(?:\d+|\d*d\d+)$/,"");
-    const r=fifthTerms.get(key);
-    if(r?.text)terms.add(r);
-  }
-  return [...terms].map(r=>disclosure(r.name,textBlock(r.text)+cite(r.source)+referenceLinks(r,faction),"weapon:"+p.name)).join("");
+  return (html+esc(value.slice(end))).replace(/\n/g,"<br>");
 }
-function statTables(profiles) {
+function textBlock(value,item,fid,field){
+  if(!value)return esc(window.Offline?.missing()||"This entry has no definition in the catalogue.");
+  if(References.stub(value))return `<p class="unresolved">This supplement is missing a definition. The catalogue cites ${esc(value.replace(/^\(?see /i,"").replace(/[.)]+$/,""))}.</p>`;
+  // Hide redundant trailing citations only when the explanation is present.
+  let body=value;
+  if(game==="hh"&&["Deep Strike","Outflank"].includes(item.name))body=body.replace(/ as described on page 31[01]\b/,"");
+  if(game==="tow"&&["Detachment","Regimental Unit"].includes(item.name))body=body.replace(" (see page 282)","");
+  const match=value.match(/\s+\((?:see )?(?:C:\s*\w+,?\s*p(?:g)?\.?\s*\d+|p\d+\s+C:\w+)\)\.?$/i);
+  if(match&&item.origin)body=value.slice(0,match.index).trimEnd().replace(/([a-z\d"])$/i,"$1.");
+  if(game!=="tow")return linked(body,item,fid,field);
+  const [main,...see]=body.split(/\bRelated:\s*/);
+  const html=References.blocks(main).map(part=>{
+    if(part.text!==undefined)return linked(part.text.trim(),item,fid,field);
+    const {head,rows}=part;
+    const headings=head.map(h=>`<th scope="col">${esc(h.replaceAll("**","").replace(/([a-z])([A-Z])/g,"$1 $2"))}</th>`).join("");
+    const contents=rows.map(row=>`<tr>${row.map((v,i)=>{
+      const type=/special\s*rules/i.test(head[i])?"Special Rules":"";
+      return i?`<td>${linked(v,item,fid,type)}</td>`:`<th scope="row">${linked(v,item,fid)}</th>`;
+    }).join("")}</tr>`).join("");
+    return `<div class="tablewrap rule-table" tabindex="0"><table>${headings?`<thead><tr>${headings}</tr></thead>`:""}<tbody>${contents}</tbody></table></div>`;
+  }).join("");
+  // A quoted rule name can contain a comma, e.g. “Look Out, Sir!”.
+  const topics=see.flatMap(s=>s.match(/(?:"[^"\n]+"|[^,"\n]+)+/g)||[]).map(s=>s.trim()).filter(Boolean);
+  return html+(topics.length?`<div class="related"><b>Related rules</b>${topics.map(s=>{
+    const target=refs.resolve(s,{owner:item,force:getFaction(fid)?.name});
+    return target&&target.item!==item?termButton(target,fid,s,"book-link"):`<span>${linked(s,item,fid)}</span>`;
+  }).join("")}</div>`:"");
+}
+function cite(src,item){
+  const origin=item?.origin;
+  const label=origin?origin.book+" · p. "+origin.printed:src;
+  if(!label)return "";
+  const summary=item?.summary?"Play summary · ":"";
+  const visible=label.replace(/\s*[,·]\s*p\..*$/i,"");
+  return `<p class="source" title="${esc(label)}">${esc(summary+visible)}</p>`;
+}
+function infoRows(p,fid){
+  return `<dl>${Object.entries(p.stats).filter(([,v])=>v||v===null).map(([k,v])=>`<div><dt>${esc(k)}</dt><dd>${textBlock(v,p,fid,k)}</dd></div>`).join("")}</dl>`+cite(p.source,p);
+}
+function description(item,fid){
+  const targets=refs.related(item,getFaction(fid)?.name);
+  const more=targets.length?`<div class="related">${targets.map(e=>termButton(e,fid,e.item.name,"book-link")).join("")}</div>`:"";
+  if(item.stats)return (isStat(item)?statTables([item],fid):infoRows(item,fid))+more;
+  const body=!item.text&&targets.length&&game==="hh"&&!window.Offline?.missing()?
+    "The catalogue lists these related rules separately. The full entry is unavailable.":textBlock(item.text,item,fid);
+  return body+more+cite(item.source,item);
+}
+function renderDefinition(){
+  const {entry,fid,label,scroll}=trail.at(-1);
+  const item=entry.item;
+  $("#definition-label").textContent=item.order?"Imperial Guard order":item.type||"Rule reference";
+  $('#definition [data-action="previous-rule"]').hidden=trail.length<2;
+  const sheet=$("#definition .paper");
+  const title=/\d/.test(label)&&!/\d/.test(item.name)?label:item.name;
+  sheet.innerHTML=`<h2 id="definition-title">${esc(title)}</h2><div class="full-text">${description(item,fid)}</div>${referenceLinks(item,fid)}`;
+  sheet.scrollTop=scroll;
+}
+function showDefinition(button){
+  const entry=refs.entries[+button.dataset.ref];
+  if(!entry)return;
+  if(!definition.open)trail=[];
+  else trail.at(-1).scroll=$("#definition .paper").scrollTop;
+  trail.push({entry,fid:button.dataset.fid,label:button.textContent,scroll:0});
+  renderDefinition();
+  if(!definition.open)definition.showModal();
+  else $('#definition [data-action="previous-rule"]').focus({preventScroll:true});
+}
+definition.addEventListener("click",e=>{if(e.target===definition)definition.close();});
+definition.addEventListener("close",()=>{trail=[];});
+function statTables(profiles,fid) {
   const tables = new Map();
   for(const p of profiles) {
     const columns=Object.keys(p.stats).filter(k=>k.length<=6&&String(p.stats[k]).length<10);
@@ -360,7 +426,7 @@ function statTables(profiles) {
     const other=ps.map(p=>Object.fromEntries(Object.entries(p.stats).filter(([k,v])=>v&&!cols.includes(k))));
     return (cols.length?`<div class="tablewrap"><table><thead><tr><th>Profile</th>${cols.map(c=>`<th>${esc(c)}</th>`).join("")}</tr></thead><tbody>
       ${ps.map(p=>`<tr><th>${esc(p.name)}</th>${cols.map(c=>`<td>${esc(p.stats[c])}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`:"")
-      + [...new Set(other.map(stats=>Object.entries(stats).map(([k,v])=>`<span><b>${esc(k)}</b> &nbsp;${esc(v)}</span>`).join(" ")))].filter(Boolean).map(s=>`<div class="traits">${s}</div>`).join("");
+      + [...new Set(other.map((stats,i)=>Object.entries(stats).map(([k,v])=>`<span><b>${esc(k)}</b> &nbsp;${linked(v,ps[i],fid,k)}</span>`).join(" ")))].filter(Boolean).map(s=>`<div class="traits">${s}</div>`).join("");
   }).join("");
 }
 function disclosure(title,html,cat,count=0){
@@ -369,15 +435,21 @@ function disclosure(title,html,cat,count=0){
 }
 function referenceLinks(item,fid) {
   if(!Books.available())return "";
-  if(item.text){
-    const key=Army.fold(item.name);
-    const title=["rapid fire","assault","pistol","heavy"].includes(key)?key+" weapons":key;
-    const section=db.sections.find(s=>Army.fold(s.name)===title);
-    if(section)return Books.link(section.book,section.page,section.name,"Rulebook · PDF "+section.page);
+  if(item.book)return Books.link(item.book,item.page,item.name,"View original");
+  if(item.origin){
+    const {book,printed}=item.origin;
+    const page=Books.printedPage(book,printed);
+    if(page)return Books.link(book,page,item.name,"View original");
+  }
+  if(item.text&&!item.origin){
+    const key=References.key(item.name);
+    const title=["rapid fire","assault","pistol","heavy","ordnance"].includes(key)?key+" weapons":key;
+    const section=refs.sections.get(title)?.item;
+    if(section)return Books.link(section.book,section.page,section.name,"View original");
   }
   return `<button class="book-link" data-find="${esc(item.name)}" data-fid="${esc(fid)}">${icon("book")}Find in books</button>`;
 }
-function platoonOverview(r){
+function platoonOverview(r,fid){
   const rows=r.squads.map(({path,qty,report})=>{
     const name=report.root.name;
     return `<section class="squad-card">
@@ -385,7 +457,7 @@ function platoonOverview(r){
         <span>${qty>1?qty+" × ":""}${esc(name)}
         <small>${report.models} models${qty>1?" each":""} · ${fmt(qty*report.cost)} pts${qty>1?" total":""}</small></span>
         ${icon("next")}</button>
-      ${statTables(report.profiles.filter(isStat))}
+      ${statTables(report.profiles.filter(isStat),fid)}
     </section>`;
   }).join("");
   const extras=preview||lookup?[]:getUnit(active)?.extras||[];
@@ -404,7 +476,7 @@ function unitSheet(r,fid,part=null) {
   const head=`<div class="sheet-heading">${art(n,fid)}<div class="eyebrow">${icon(roleIcon(role))}${esc(role)}</div>
     <h2>${esc(n.name)}</h2><div class="meta">${r.squads?"Platoon total · ":""}${points(r.cost)}${r.models?" &nbsp;·&nbsp; "+r.models+" model"+(r.models===1?"":"s"):""}${part?.qty>1?" per squad":""}</div></div>
     ${preview&&!lookup&&!part?`<button class="add-sheet" data-action="add" data-id="${preview}">${icon("plus")}Add to roster</button>`:""}`;
-  if(r.squads)return head+Books.codex(n,fid)+platoonOverview(r)+cite(n.source);
+  if(r.squads)return head+Books.codex(n,fid)+platoonOverview(r,fid)+cite(n.source);
   const stats=r.profiles.filter(isStat);
   const equipment=r.profiles.filter(p=>!isStat(p)&&!/^(Base|Unit|Model)$/.test(p.type));
   const meta=r.profiles.filter(p=>!stats.includes(p)&&!equipment.includes(p));
@@ -414,15 +486,15 @@ function unitSheet(r,fid,part=null) {
       plain.set(n.name,(plain.get(n.name)||0)+copies);
   }
   const additions=getUnit(active)?.extras || [];
-  const items=equipment.map(p=>disclosure(p.name,infoRows(p)+referenceLinks(p,fid),"gear",p.type==="Wargear Item"?0:p.count)).join("")+
-    [...plain].map(([s,count])=>`<div class="plain">${count>1?count+"× ":""}${esc(s)}</div>`).join("")+
+  const items=equipment.map(p=>disclosure(p.name,description(p,fid)+referenceLinks(p,fid),"gear",p.type==="Wargear Item"?0:p.count)).join("")+
+    [...plain].map(([s,count])=>`<div class="plain">${count>1?count+"× ":""}${linked(s,n,fid,"gear")}</div>`).join("")+
     (!preview&&!lookup&&!part?additions.map(e=>`<div class="plain">${e.qty}× ${esc(e.name)} · ${points(e.qty*e.cost)}</div>`).join(""):"");
   return head+`${part?.qty>1?`<p class="squad-help">Showing one of ${part.qty} squads with the same equipment.</p>`:""}
     ${part && n.name==="Conscripts"?'<p class="squad-help">20–50 Conscripts · 4 pts each</p>':""}
-    ${Books.available()?`<div class="sheet-links">${Books.codex(n,fid)}${items?`<button class="book-link" data-action="gear">${icon("swords")}Wargear</button>`:""}</div>`:""}
-    ${stats.length?statTables(stats):""}
-    ${meta.map(p=>`<div class="traits">${Object.entries(p.stats).map(([k,v])=>`<span><b>${esc(k)}</b> ${esc(v)}</span>`).join("")}</div>`).join("")}
-    ${r.rules.length?`<h3>${icon("book")}Special rules</h3>${r.rules.map(p=>disclosure(p.name,textBlock(p.text)+cite(p.source)+referenceLinks(p,fid),"rule")).join("")}`:""}
+    <div class="sheet-links">${Books.codex(n,fid)}${items?`<button class="book-link" data-action="gear">${icon("swords")}${game==="tow"?"Equipment":"Wargear"}</button>`:""}</div>
+    ${stats.length?statTables(stats,fid):""}
+    ${meta.map(p=>`<div class="traits">${Object.entries(p.stats).map(([k,v])=>`<span><b>${esc(k)}</b> ${linked(v,p,fid,k)}</span>`).join("")}</div>`).join("")}
+    ${r.rules.length?`<h3>${icon("book")}Special rules</h3>${r.rules.map(p=>disclosure(p.name,description(p,fid)+referenceLinks(p,fid),"rule")).join("")}`:""}
     ${items?`<h3 id="gear-title">${icon("swords")}${game==="tow"?"Equipment":"Wargear"}</h3>${items}`:""}
     ${cite(n.source)}`;
 }
@@ -434,8 +506,8 @@ function renderSheet(){
     const item=kind==="section"?db.sections[id]:db[kind==="rule"?"rules":"profiles"][id];
     html=`<button class="back" data-action="back">${icon("back")}Back to unit</button>`+
       (kind==="unit"?unitSheet(baseline(id),lookup.force||faction):
-        `<div class="eyebrow">${esc(lookup.info)}</div><h2>${esc(item.name)}</h2><div class="full-text">${kind==="rule"||kind==="section"?textBlock(item.text)+cite(item.source):isStat(item)?statTables([item]):infoRows(item)}</div>
-        ${kind==="section"?Books.link(item.book,item.page,item.name,"View original · PDF "+item.page):referenceLinks(item,faction)}`);
+        `<div class="eyebrow">${esc(lookup.info)}</div><h2>${esc(item.name)}</h2><div class="full-text">${description(item,faction)}</div>
+        ${referenceLinks(item,faction)}`);
   } else if (preview || u) {
     html=unitSheet(preview?baseline(preview):evaluated.get(u.key),preview?faction:u.faction);
   } else html=`<div class="empty"><h2>Unit details</h2><p>Select a unit in the catalogue or roster to see its profile, equipment and rules.</p></div>`;
@@ -451,10 +523,28 @@ function suggest(){
   index??=Army.searchIndex(db,faction);
   const query=$("#look").value;
   hits=Army.search(index,query);
+  const direct=refs.resolve(query,{force:getFaction(faction)?.name,field:"Type"});
+  if(direct&&hits[0]?.term!==Army.fold(query)){
+    const hit=index.find(h=>h.kind===direct.kind&&h.id===direct.id);
+    if(hit)hits=[hit,...hits.filter(h=>h!==hit)];
+  }
+  // Distinguish exact name collisions without obscuring the search terms.
+  const variants=new Set(),seen=new Set();
+  for(const h of hits){
+    if(seen.has(h.term))variants.add(h.term);
+    seen.add(h.term);
+  }
+  hits=hits.map(h=>{
+    if(!variants.has(h.term)||!["rule","profile"].includes(h.kind))return h;
+    const item=db[h.kind==="rule"?"rules":"profiles"][h.id];
+    const source=item.source?.split(/ · |, p\. /)[0];
+    let info=source||h.info;
+    if(game==="fifth"&&h.term==="heavy"&&h.kind==="rule")info=source?.endsWith("Rulebook")?"Weapon type":"Vehicle type";
+    return {...h,info};
+  });
   if(Books.available() && query.trim().length>=3){
     const pages=Books.find(query,"",getFaction(faction)?.name,6);
-    const firstBody=hits.findIndex(h=>!h.term.includes(Army.fold(query)));
-    hits.splice(firstBody===-1?Math.min(hits.length,8):Math.min(firstBody,8),0,...pages);
+    hits.push(...pages);
   }
   hit=0;
   $("#hits").innerHTML=hits.map((x,i)=>`<button role="option" id="hit${i}" aria-selected="${!i}" data-hit="${i}">${icon(["rule","section","page"].includes(x.kind)?"book":x.kind==="unit"?"shield":"scroll")}<span>${esc(x.name)}</span><small>${esc(x.info)}</small></button>`).join("")||'<p>No matching references</p>';
@@ -690,6 +780,11 @@ function handle(action,b) {
     case "toggle":case "minus":case "plus":editQty(b,action==="toggle"?action:action==="minus"?-1:1);break;
     case "books":Books.open();break;
     case "gear":$("#gear-title")?.scrollIntoView({block:"start"});break;
+    case "previous-rule":
+      if(trail.length>1){trail.pop();renderDefinition();}
+      if(trail.length===1)$('#definition [data-action="close-rule"]').focus({preventScroll:true});
+      break;
+    case "close-rule":definition.close();break;
     case "back":lookup=null;$("#look").value="";renderSheet();$("#sheet").scrollTop=0;break;
   }
 }
@@ -700,6 +795,7 @@ document.addEventListener("click",e=>{
   const d=b.dataset;
   if(d.game){if(d.game!==game||document.body.classList.contains("loading"))switchGame(d.game);return;}
   if(!army||document.body.classList.contains("loading"))return;
+  if(d.ref!==undefined){showDefinition(b);return;}
   if(d.book){Books.open(d.book,Number(d.page),d.query);return;}
   if(d.find){
     const term=Army.fold(d.find);
@@ -751,7 +847,7 @@ document.addEventListener("change",e=>{
   if(e.target.id==="role"){filter=e.target.value;renderCatalogue();$("#units").scrollTop=0;}
 });
 document.addEventListener("keydown",e=>{
-  if(modal.open||$("#reader").open||!army||e.target.matches("input,select,textarea"))return;
+  if(modal.open||definition.open||$("#reader").open||!army||e.target.matches("input,select,textarea"))return;
   if(e.key==="/"){e.preventDefault();setPanel("reference");$("#look").focus();$("#look").select();}
   if((e.ctrlKey||e.metaKey)&&["z","y"].includes(e.key.toLowerCase())){
     e.preventDefault();if(e.key==="y"||e.shiftKey)restore(redo,undo);else restore(undo,redo);

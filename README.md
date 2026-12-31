@@ -28,8 +28,16 @@ For manual setup, run `python prepare.py` from this folder, then open `index.htm
 2. In **Unit catalogue**, search or filter by role. Select a name to preview it. The **+** button adds a copy with its starting equipment.
 3. Expand a unit in **Army roster**. Expand its model or sergeant to see the choices underneath. A purchase under a repeated model applies to each copy. For a specialist, reduce the count of ordinary models and increase the count with options. Use **Custom item** for a named adjustment, including a negative correction. The unit menu duplicates or removes that unit.
 4. **Add allies** adds a second army. The two catalogue tabs choose which army receives the next unit. Both armies spend the same budget. Replacing a detachment removes its units after confirmation. Undo and redo work during the active editing session.
-5. The parchment shows the selected profile. Scroll through its special rules and equipment, then open any entry with **+** for details. Press **/** for reference search across the active game. Choose a result with the arrow keys and Enter, or click it.
+5. The parchment shows the selected profile. Use **Wargear** or **Equipment** to jump to the loadout. Expand a rule or item with **+**. Tap a dotted underline to read a definition. **Back** retraces linked rules and **×** or Escape returns to the same spot on the sheet. Press **/** to search across the active game.
 6. **My rosters** lists saved armies and imports roster JSON. **Export** saves editable JSON, plain text, or a printable list. Browser storage is specific to this browser profile and location. Export JSON backups before moving the folder, changing browsers or clearing browser data.
+
+## Linked rules
+
+Try **Deep Strike → Deep Strike Assault** in Heresy, **Junior Officer → First Rank, FIRE! Second Rank, FIRE! → Orders** in 40K, or **Fireball → Flaming Attacks** in The Old World. Search also understands terms like **Heavy 3** and **FRFSRF**. In the local fifth-edition library, **View original** opens a matched book entry when available.
+
+Links use the active game, the profile field and the source or army when names overlap. A dotted line marks a match. Unclear matches can be looked up with Quick reference. A few supplement entries still have only a citation. Some Inductii templates point to their associated rules because the catalogue lacks a full template.
+
+Entries marked **Play summary** are short reminders. Heresy weapon types follow the [second-edition shooting guide](https://www.greypaints.com/post/the-horus-heresy-shooting-phase). The reserve reminders cover [Age of Darkness, pp. 310–311](https://studylib.net/doc/28328669/hh-2.0-brb) and the [reserve actions FAQ](https://assets.warhammer-community.com/horusheresy_faqs%26errata_rulebook_eng_24.09-mx5kndri3o.pdf#page=7). Guard tank commanders use the [2009 Imperial Armour update](https://www.tralfazsolutions.com/MegaBattle/IA1update28AUG.pdf#page=29). Fifth-edition codex reminders include the source in the app.
 
 ## 40K 5th Edition
 
@@ -71,6 +79,6 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-After catalogue setup, run `node --test tests/rosters.cjs` with Node 20 or newer to verify every starting entry and a selection of model, equipment, search and pricing cases. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
+After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs` with Node 20 or newer to verify starting entries, rule links, equipment, search and pricing. This also reports unresolved supplement references. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
 
 For the web version run `python publish.py`, `node --test tests/public.cjs` and `node tests/pages.cjs`. The last test serves the public folder on localhost, loads the references in Chrome and reopens the app offline. Set `PAGES_URL` to test a deployed copy.

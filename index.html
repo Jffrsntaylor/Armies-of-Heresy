@@ -59,11 +59,20 @@
     </aside>
   </main>
   <div id="toast" role="status" hidden></div>
+  <dialog id="definition" aria-labelledby="definition-title">
+    <div class="bar">
+      <button data-action="previous-rule" hidden>Back</button>
+      <span id="definition-label"></span>
+      <button data-action="close-rule" aria-label="Close definition" autofocus><i data-icon="close"></i></button>
+    </div>
+    <div class="paper scroll"></div>
+  </dialog>
   <dialog id="reader" aria-label="Personal reference library"></dialog>
   <dialog id="modal"></dialog>
   <input type="file" id="import" accept=".json" hidden>
   <article id="print"></article>
   <script src="engine.js"></script>
+  <script src="references.js"></script>
   <script src="icons.js"></script>
   <script src="reader.js"></script>
   <script src="app.js"></script>

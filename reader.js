@@ -43,7 +43,22 @@ const Books = (() => {
     const book=getFaction(fid)?.name;
     if(!book || root.expansion)return "";
     const number=root.pages?.[0];
-    return link(book,number,root.name,number?"Codex · PDF "+number:"Find in codex");
+    return link(book,number,root.name,number?"View codex entry":"Find in codex");
+  }
+  function printedPage(book,number){
+    // Only trust a printed-to-scan offset after checking the layout of
+    // this user's copy. Other printings retain the ordinary book search.
+    const layouts={
+      "Rulebook":[123,84,"Feel No Pain",9],
+      "Imperial Guard":[108,98,"Infantry Platoon",2],
+      "Space Marines":[148,136,"Tactical Squad",2],
+      "Grey Knights":[100,93,"Justicar Thawn",2],
+      "Chaos Space Marines":[104,94,"Chaos Terminators",0]
+    };
+    const b=db.books?.find(b=>b.name===book),layout=layouts[book];
+    if(!b||!layout||layout[0]!==b.count)return;
+    const [,page,landmark,offset]=layout;
+    if(b.pages[number+offset-1]&&Army.fold(b.pages[page-1].text).includes(Army.fold(landmark)))return number+offset;
   }
   function snippet(p,query){
     const simple=p.text.replace(/\s+/g," ").trim();
@@ -151,5 +166,5 @@ const Books = (() => {
     };
     reader.onclose=()=>{reader.replaceChildren();reader.classList.remove("browsing");};
   }
-  return {open,find,link,codex,available};
+  return {open,find,link,codex,available,printedPage};
 })();

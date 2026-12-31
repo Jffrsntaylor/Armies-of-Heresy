@@ -126,8 +126,9 @@ async function run(){
         await action("back");
         await action("gear");
         await click("#gear-title + details summary");
-        await click('#gear-title + details details summary');
-        assert((await $('#gear-title + details details').innerText()).includes("Rapid Fire"));
+        await click('#gear-title + details .term');
+        assert.equal(await $("#definition-title").textContent(),"Rapid Fire");
+        await action("close-rule");
         await click("#gear-title + details > .definition > [data-find]");
         await loaded();await click("#close-book");
       }
@@ -142,8 +143,9 @@ async function run(){
       await shot("mobile-fifth");
       assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
       await click('#gear-title + details summary');
-      await click('details[data-rule$=":Gauss"] summary');
-      assert((await $('details[data-rule$=":Gauss"]').innerText()).length>100);
+      await page.locator('#gear-title + details .term').filter({hasText:"Gauss"}).click();
+      assert((await $('#definition .full-text').innerText()).length>100);
+      await action("close-rule");
       if(standardBooks){
         await action("books");
         await $("#book-scope").selectOption({label:"Rulebook"});
@@ -154,6 +156,7 @@ async function run(){
         await shot("mobile-reader");
         await click("#close-book");
       }
+      await require("./links.cjs")(page);
     }
     assert.deepEqual(errors,[]);
     console.log("Browser checks passed");

@@ -308,8 +308,27 @@ body[data-game=fifth]{--bg:#131820;--shade:#1c2637;--line:#474955;--red:#2f5083;
 #library-button{border:1px solid #99835e;line-height:1;padding:5px 9px;color:var(--gold2);margin-left:auto;font-size:14px}
 #library-button:hover,.scan-toolbar button:hover,#browse-pages:hover{background:var(--wash)}
 #library-button:not([hidden])+kbd{display:none}
-#sheet .book-link{font-size:14px;color:var(--rubric);border:1px solid #2a436c72;padding:4px 9px;margin-top:8px;gap:5px;font-weight:650}
-#sheet .book-link:hover{background:#1e3e6920}
+.paper .book-link{font-size:14px;color:var(--rubric);border:1px solid #2a436c72;padding:4px 9px;margin-top:8px;gap:5px;font-weight:650}
+.paper .book-link:hover{background:#1e3e6920}
+.paper button.term{display:inline;font:inherit;color:var(--rubric);padding:0;text-decoration:underline dotted;text-decoration-thickness:1px;text-underline-offset:3px;overflow-wrap:anywhere}
+.paper button.term:hover,.paper button.term:focus-visible{background:#91591d22;text-decoration-style:solid;outline-color:var(--rubric)}
+.paper .related{margin-top:8px;display:flex;flex-wrap:wrap;column-gap:8px;font:650 15px Source}
+.related>b{width:100%;margin-top:8px}
+.related>span{align-self:center;margin-top:8px;font-weight:450}
+.paper .rule-table table{font:15px/1.35 Source;text-align:left;overflow-wrap:normal}
+.rule-table th,.rule-table td{line-height:1.3;padding:6px}
+.rule-table thead th{text-transform:capitalize}
+.paper .unresolved{font-style:italic}
+#definition{width:min(540px,94vw);border:1px solid var(--gold);max-height:88dvh}
+#definition[open]{display:flex;flex-direction:column}
+#definition .paper{padding:24px;min-height:0;overscroll-behavior:contain}
+#definition .bar{height:48px;gap:10px;flex:none}
+#definition .bar button{min-width:38px;min-height:38px;color:var(--gold2)}
+#definition .bar button:hover{background:var(--wash)}
+#definition-label{font:600 14px Source;letter-spacing:1.2px;text-transform:uppercase;color:var(--gold)}
+#definition .full-text{border-bottom:0;padding-bottom:0;margin-top:13px}
+#definition .source{margin-bottom:0}
+@media(pointer:coarse){.paper button.term{line-height:1.7}}
 .sheet-links{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .sheet-links:empty{display:none}
 #hits button{overflow-wrap:anywhere}

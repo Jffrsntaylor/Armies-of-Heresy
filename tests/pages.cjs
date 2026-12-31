@@ -98,6 +98,7 @@ async function test(){
     await ready();
     assert.equal(await p.locator("body").getAttribute("data-game"),"fifth");
     await require("./guard.cjs")(p);
+    await require("./links.cjs")(p);
     assert.deepEqual(errors,[]);
     console.log("Offline reopen, rules, layout and roster persistence passed",url);
   } finally {
