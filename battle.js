@@ -12,6 +12,8 @@ const Battle=(()=>{
   const current=()=>units.find(u=>u.id===selected)||units[0];
   const data=u=>state.units[u.id];
   const alive=u=>S.remaining(u,state);
+  const hull=u=>u.vehicle&&u.report.profiles.some(p=>Number(p.stats.HP)>0);
+  const healthLabel=u=>hull(u)?" HP":" W";
   const marked=u=>data(u).done.includes(state.phase);
   const player=side=>side==="own"?match.roster.name:match.opponent;
   const stamp=()=>`Round ${state.round} · ${playerNames[state.side]} · ${state.phase}`;
@@ -54,11 +56,12 @@ const Battle=(()=>{
         const list=BattleUnits.build(db,roster);
         if(!list.length){notice("Add a playable unit first.");return;}
         const fresh=S.create(game,list,values.first);
-        Object.assign(fresh,{score:{own:0,enemy:0},objectives:[],log:[]});
+        Object.assign(fresh,{layout:2,score:{own:0,enemy:0},objectives:[],log:[]});
         enter({roster,opponent:values.opponent.trim()||"Opponent",mission:values.mission.trim(),state:fresh},list);
       });
   }
   function panels(on){
+    Quick.reset();
     document.body.classList.toggle("in-battle",on);
     for(const area of ["#catalogue","#roster"])$(area).hidden=on;
     for(const area of ["#command","#field","#battle-actions"])$(area).hidden=!on;
@@ -68,7 +71,7 @@ const Battle=(()=>{
     $("#look").value="";hideHits();lookup=null;openRules.clear();index=null;
   }
   function enter(saved,list){
-    const deployed=list||BattleUnits.build(db,saved.roster);
+    const deployed=list||BattleUnits.build(db,saved.roster,saved.state);
     if(!deployed.length || deployed.some(u=>!saved.state.units[u.id])){
       notice("This battle needs its original catalogue. You can still save the report.");
       return;
@@ -104,7 +107,8 @@ const Battle=(()=>{
     setPanel("roster");render();$("#sheet").scrollTop=0;
   }
   function refresh(){
-    units=BattleUnits.build(db,match.roster);
+    units=BattleUnits.build(db,match.roster,state);
+    Quick.invalidate();
     paint();
   }
   function mutate(fn){
@@ -193,11 +197,13 @@ const Battle=(()=>{
   function sheet(){
     const u=current(),s=data(u),officer=O.officer(u);
     const status=[...s.status,...(marked(u)?["Acted in "+state.phase]:[])];
-    const strength=u.vehicle&&u.max===1?(alive(u)?"Vehicle":"Destroyed"):alive(u)+" / "+u.max+" models";
+    const strength=u.vehicle&&u.max===1?
+      !alive(u)?"Destroyed":hull(u)?S.health(u,state,0)+" / "+u.tracks[0].wounds+" HP":"Vehicle":
+      alive(u)+" / "+u.max+" models";
     const original=match.roster.units.find(unit=>unit.key===u.key);
     const first=units.find(x=>x.key===u.key)===u;
     const part={...u,extras:first?original.extras:[]};
-    const text=[strength,...status.filter(x=>x!==strength),...wounds(u)].join(" · ");
+    const text=[strength,...status.filter(x=>x!==strength),...(hull(u)&&u.max===1?[]:wounds(u))].join(" · ");
     return `<div class="field-readout">${esc(text)}</div>
       ${unitSheet(u.report,u.fid,part)}${officer?btn("orders","Officer orders","crown",`data-id="${esc(u.id)}"`,"book-link"):""}`;
   }
@@ -207,22 +213,21 @@ const Battle=(()=>{
     for(const track of u.tracks){
       if(track.wounds>1)for(let j=0;j<track.count;j++){
         const left=S.health(u,state,i+j);
-        if(left&&left<track.wounds)partial.push(track.label+" "+left+"/"+track.wounds+" W");
+        if(left&&left<track.wounds)partial.push(track.label+" "+left+"/"+track.wounds+healthLabel(u));
       }
       i+=track.count;
     }
     return partial;
   }
   function weaponTable(u){
-    if(game!=="fifth"||getFaction(u.fid).name!=="Imperial Guard")return "";
     const guns=BattleUnits.weapons(u,state);
     if(!guns.length)return "";
     const rows=guns.map(p=>{
       const w=p.stats;
-      const target=refs.resolve(p.name,{force:"Imperial Guard",field:"gear"});
+      const target=refs.resolve(p.name,{force:getFaction(u.fid)?.name,field:"gear"});
       const name=target?.kind==="profile"&&target.item.name===p.name?termButton(target,u.fid):esc(p.name);
-      return `<tr><th scope="row">${p.count>1?p.count+"× ":""}${name}</th><td>${esc(w.Range)}</td><td>${esc(w["Str."])}</td>
-        <td>${esc(w.AP)}</td><td>${linked(w.Type,p,u.fid,"Type")}</td></tr>`;
+      return `<tr><th scope="row">${p.count>1?p.count+"× ":""}${name}</th><td>${esc(w.Range??w.R??"–")}</td><td>${esc(w["Str."]??w.Strength??w.S??"–")}</td>
+        <td>${esc(w.AP??"–")}</td><td>${linked(w.Type||w["Special Rules"]||"–",p,u.fid,w.Type?"Type":"Special Rules")}</td></tr>`;
     }).join("");
     return `<h3>${icon("swords")}${u.vehicle?"Vehicle weapons":"Weapons in play"}</h3>
       <div class="tablewrap"><table class="fire-table"><thead><tr><th>Weapon</th><th>Range</th><th>S</th><th>AP</th><th>Type</th></tr></thead><tbody>${rows}</tbody></table></div>`;
@@ -245,7 +250,7 @@ const Battle=(()=>{
       heading=group;
       const single=u.max===1&&u.tracks[0]?.wounds>1;
       const left=single?S.health(u,state,0):n,limit=single?u.tracks[0].wounds:u.max;
-      const action=single?"single":"adjust",word=single?"wound":"model";
+      const action=single?"single":"adjust",word=single?(hull(u)?"hull point":"wound"):"model";
       const harm=tiny(action,"Remove one "+word+" from "+u.label,"minus",`${id} data-amount="-1"${attr(!left,"disabled")}`);
       const heal=tiny(action,"Restore one "+word+" to "+u.label,"plus",`${id} data-amount="1"${attr(left===limit,"disabled")}`);
       const statuses=[...s.status,...wounds(u)].map(x=>`<span>${esc(x)}</span>`).join("");
@@ -260,14 +265,14 @@ const Battle=(()=>{
             ${art(u.report.root,u.fid)}<span><strong>${esc(u.label)}</strong><small>${fmt(u.report.cost)} pts${done?" · Acted":""}</small></span>
           </button>
           ${u.vehicle&&!single&&u.max===1?btn("status",n?"Damage":"Lost","",id,"tank-damage"):
-            `<div class="loss-control">${harm}<button data-battle="models" ${id} title="Track individual models">${left} / ${limit}${single?" W":""}</button>${heal}</div>`}
+            `<div class="loss-control">${harm}<button data-battle="models" ${id} title="Track individual models">${left} / ${limit}${single?healthLabel(u):""}</button>${heal}</div>`}
           <button class="acted" aria-label="Mark ${esc(u.label)} as acted" title="Acted this phase" data-battle="mark" ${id} aria-pressed="${done}"${attr(!n,"disabled")}>${icon("check")}</button>
         </div>
         ${detail?`<p class="battle-kit">${n!==u.max||s.status.some(x=>x.startsWith("Disabled · "))?"At deployment · ":""}${esc(detail)}</p>`:""}
         ${statuses||badge?`<div class="conditions">${statuses}${badge}</div>`:""}
         ${wave?due?`<p class="battle-kit">${esc(due)}</p>`:btn("wave","Send in the Next Wave","plus",id,"battle-link"):""}
         ${isCurrent?`<div class="field-tools">
-          ${!u.vehicle||single||u.max>1?btn("models","Wounds","minus",id):""}
+          ${!u.vehicle||single||u.max>1?btn("models",hull(u)?"Hull points":"Wounds","minus",id):""}
           ${btn("status","Status","flag",id)}
           ${O.officer(u)?btn("orders","Orders","crown",id):""}
           ${btn("profile","Profile","eye",id)}</div>`:""}
@@ -295,7 +300,7 @@ const Battle=(()=>{
         const command=(action,idx,amount)=>tiny("wound",action+" "+label,amount>0?"plus":"minus",
           `${id} data-index="${idx}" data-amount="${amount}" data-label="${esc(label)}"${attr(idx<0,"disabled")}`);
         rows+=`<div class="model-row"><span>${esc(label)}</span><div class="loss-control">
-          ${command("Reduce",minus,-1)}<b>${left} / ${size*track.wounds}${group?"":" W"}</b>${command("Restore",plus,1)}
+          ${command("Reduce",minus,-1)}<b>${left} / ${size*track.wounds}${group?"":healthLabel(u)}</b>${command("Restore",plus,1)}
           </div></div>`;
         index+=size;
       }
@@ -303,8 +308,8 @@ const Battle=(()=>{
     const bulk=u.max>1?`<div class="bulk-loss"><b>${alive(u)} / ${u.max} models</b>
       ${btn("batch","−5 models","",id+attr(!alive(u),"disabled")+' data-amount="-5"')}
       ${btn("batch","+5 models","",id+attr(alive(u)===u.max,"disabled")+' data-amount="5"')}</div>`:"";
-    dialog("Wounds & casualties",`<p class="eyebrow">${esc(u.label)}</p>
-      <p>Choose who takes the loss. Quick losses remove regular troops first.</p>${bulk}${rows}`,"Done",()=>modal.close(),false);
+    dialog(hull(u)?"Hull points":"Wounds & casualties",`<p class="eyebrow">${esc(u.label)}</p>
+      ${hull(u)?"":"<p>Choose who takes the loss. Quick losses remove regular troops first.</p>"}${bulk}${rows}`,"Done",()=>modal.close(),false);
   }
   function conditions(u){
     const statuses=u.vehicle?
@@ -320,17 +325,17 @@ const Battle=(()=>{
       const on=data(u).status.includes(label);
       return btn("toggle",label,on?"check":"",`data-id="${esc(u.id)}" data-status="${esc(label)}" aria-pressed="${on}"`);
     }).join("");
-    const carrier=units.find(t=>t.attachedTo===u.id);
+    const carriers=units.filter(t=>t.attachedTo===u.id);
     const rules=game==="fifth"?(u.vehicle?["Armour Penetration","Vehicle Damage Table"]:["Morale Test","Pinning","Going to Ground","Regrouping"]):[];
     const links=rules.map(name=>quickRule(name,name)).join("");
     dialog(u.vehicle?"Vehicle damage":"Unit status",`<p class="eyebrow">${esc(u.label)}</p>
-      ${carrier?`<p>Assigned transport · ${esc(carrier.label)}</p>`:""}
+      ${carriers.map(t=>`<p>Assigned transport · ${esc(t.label)}</p>`).join("")}
       <p>Clear these markers when their effects end.</p>
       <div class="markers">${buttons}</div>
       ${mounts?`<p>Mark a destroyed or spent weapon to remove it from the weapon table.</p><div class="markers disabled-guns">${mounts}</div>`:""}
       ${S.canWave(u,units,state)?`<p>At the start of your turn, use Destroyed to withdraw this squad. ${quickRule("Send in the Next Wave","Send in the Next Wave")}</p>`:""}
       ${links?`<div class="markers">${links}</div>`:""}
-      <p class="check-footer">Destroyed removes every model. Undo restores the previous wounds.</p>`,"Done",()=>modal.close(),false);
+      <p class="check-footer">Destroyed removes every model. Undo restores the previous damage state.</p>`,"Done",()=>modal.close(),false);
   }
   function orders(u,picked="",recipient=""){
     const officer=O.officer(u);
@@ -400,11 +405,11 @@ const Battle=(()=>{
       `Victory points · ${s.score.own} – ${s.score.enemy}`,saved.finished?"Battle ended":"In progress",""];
     for(const o of s.objectives)lines.push(o.label+" · "+players[o.owner]);
     lines.push("","Force remaining");
-    for(const u of (match===saved?units:BattleUnits.build(db,roster))){
+    for(const u of (match===saved?units:BattleUnits.build(db,roster,s))){
       const row=s.units[u.id];
       if(!row)continue;
       const damage=Object.values(row.damage).reduce((a,b)=>a+b,0);
-      lines.push([u.label,S.remaining(u,s)+" / "+u.max,damage?damage+" wounds lost":"",...row.status].filter(Boolean).join(" · "));
+      lines.push([u.label,S.remaining(u,s)+" / "+u.max,damage?damage+(hull(u)?" HP lost":" wounds lost"):"",...row.status].filter(Boolean).join(" · "));
     }
     lines.push("","Battle log",...s.log.map(e=>e.time+" — "+e.text));
     return lines.join("\n");
@@ -518,12 +523,18 @@ const Battle=(()=>{
             return u.label+" · "+Math.abs(alive(u)-before)+(delta>0?" restored":" lost")+" · "+alive(u)+" remaining";
           }
           S.wound(u,state,index,delta);
-          return u.label+(d.label?" · "+d.label:"")+(delta>0?" +1":" −1")+" wound · "+alive(u)+" remaining";
+          const left=hull(u)?S.health(u,state,index)+" HP":alive(u);
+          return u.label+(d.label?" · "+d.label:"")+(delta>0?" +1":" −1")+(hull(u)?" hull point":" wound")+" · "+left+" remaining";
         });
         if(action==="wound"||action==="batch"){models(u);modal.scrollTop=scroll;}
         break;
       }
     }
   }
-  return {active:()=>!!match,handle,forget,setButton,refresh,reopen,sheet,weaponTable};
+  function inspect(id){
+    const u=units.find(x=>x.id===id);
+    if(!u)return;
+    filterBy="All";showUnit(u);reveal();persist();setPanel("reference");
+  }
+  return {active:()=>!!match,deployed:()=>match?units:null,inspect,handle,forget,setButton,refresh,reopen,sheet,weaponTable};
 })();

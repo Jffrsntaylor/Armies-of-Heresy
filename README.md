@@ -6,7 +6,7 @@ Build an army, equip its units and look up rules on one screen. Armies of Heresy
 
 ![Space Marines example showing the unit catalogue, army roster and Tactical Squad reference sheet](assets/roster-preview.png)
 
-Choose a faction, mix in allies, track points and export a printable list. Your rosters stay in your browser. The local desktop version also supports a private 40K 5th Edition PDF library.
+Choose a faction, mix in allies, track points and export a printable list. Your rosters stay in your browser. The local desktop version also supports separate private PDF libraries for all three games.
 
 ## Play offline on a tablet or laptop
 
@@ -25,11 +25,21 @@ For manual setup, run `python prepare.py` from this folder, then open `index.htm
 ## Build a list
 
 1. Pick a system in the header. The first visit opens an editable example for each game. **New roster** starts an empty list. Choose an allegiance, army and points limit. Select the roster name to revise them.
-2. In **Unit catalogue**, search or filter by role. Select a name to preview it. The **+** button adds a copy with its starting equipment.
+2. In **Unit catalogue**, search or filter by role. Type at least three characters to include nested options. **Creed** shows the Company Command Squad, **Chenkov** shows the Infantry Platoon and **Pask** shows the Leman Russ Squadron. The **+** button adds the unit with its starting equipment and highlights the matching choice or its nearest available parent. Select optional upgrades yourself.
 3. Expand a unit in **Army roster**. Expand its model or sergeant to see the choices underneath. Each numbered row has its own equipment. When a model has only a quantity counter, the choices apply to every copy. Use **Custom item** for a named adjustment, including a negative correction. The unit menu duplicates or removes that unit.
 4. **Add allies** adds a second army. The two catalogue tabs choose which army receives the next unit. Both armies spend the same budget. Replacing a detachment removes its units after confirmation. Undo and redo work during the active editing session.
 5. The parchment shows the selected profile. Use **Wargear** or **Equipment** to jump to the loadout. Expand a rule or item with **+**. Tap a dotted underline to read a definition. **Back** retraces linked rules and **×** or Escape returns to the same spot on the sheet. Press **/** to search across the active game.
 6. **My rosters** lists saved armies and imports roster JSON. **Export** saves editable JSON, plain text, or a printable list. Browser storage is specific to this browser profile and location. Export JSON backups before moving the folder, changing browsers or clearing browser data.
+
+When you open an older roster, eligible models inherit their original shared equipment. You can then equip them individually, including Guard gunners, Heresy Predators and Dwarf Gyrocopters. Large groups and unit-wide upgrades still use shared choices. Use the updated builder on both devices when moving lists with individual loadouts.
+
+## Check an army
+
+**Army checks** covers all 98 army lists. Choose a role to find choices in that detachment, or a warning to review the unit, squad or points limit. The checks leave narrative play open.
+
+* **40K fifth edition** counts the primary force, including selected character unlocks, retinues, unique characters and special slot limits. Guard platoons occupy one Troops slot.
+* **Horus Heresy second edition** separates primary and allied choices. Checks cover compulsory slots, Warlords, support units and the combined Primarch and Lords of War budget where applicable. Households and Titan Maniples have separate charts.
+* **The Old World** shows Open War allocations in points. Each bar marks the minimum or maximum share of the game limit. Checks include variant lists, Generals, battle standards, selected item restrictions and allied contingents.
 
 ## Print a personalised codex
 
@@ -53,15 +63,21 @@ Open a roster with at least one unit and select **Battle mode** above the list. 
 * **Command** tracks both scores, objective control and the battle log. Tap a score to enter a number directly. Set scores according to the mission. **Report** saves the log and surviving strength as a text file.
 * **End battle** saves a final report. Each roster has one local battle slot, including its report, until you replace it or delete the roster. Roster JSON exports contain the army list only. Play progress stays in the current browser.
 
-The turn and casualty tools work across all three games. Heresy and Old World track each roster entry as a unit. Fifth-edition Imperial Guard has additional support for separate platoon squads, transports and squadron vehicles. **Weapons in play** adjusts weapons assigned to models as they fall. Equipment without an individual owner keeps its original count. Use **Damage** on a Guard vehicle to mark a weapon destroyed or spent. A grouped mount affects its linked profiles together. The reference sheet keeps the original profiles and starting wargear available.
+Separate cards track Guard platoon squads, dedicated transports and individually identifiable squadron vehicles. Heresy vehicles with hull points show **HP**. Old World champions replace a member of the regiment. Previously saved battles keep their original cards and damage positions.
+
+**Weapons in play** adjusts weapons assigned to models as they fall. Equipment without an individual owner keeps its original count until the unit is destroyed. Mixed vehicle crews can share a card. Use **Damage** or **Status** on a vehicle to mark a weapon destroyed or spent. A grouped mount affects its linked profiles together. The reference sheet keeps the original profiles and starting wargear available.
 
 In your **Shooting** phase, open an officer, select an order and target, then record the result of the tabletop test. Check range and line of sight at the table. Company officers act before platoon officers, with Bastonne last. A double 1 unlocks a free order immediately. A double 6 ends orders for that phase. For Conscripts equipped with **Send in the Next Wave**, use **Destroyed** when the squad is removed. A return action appears at the next friendly Movement phase.
 
 ## Linked rules
 
+Tap the shield beside **Quick reference** to search the current army, including named squads, equipment and linked rules. In Battle Mode this uses the force you fielded. Select a unit to inspect its current state. Tap the shield again to search the whole game.
+
+Star a catalogue search result or a linked rule to save it. The star beside the search box lists your favourites for this game. These shortcuts stay on this device and work offline.
+
 Try **Deep Strike → Deep Strike Assault** in Heresy, **Junior Officer → First Rank, FIRE! Second Rank, FIRE! → Orders** in 40K, or **Fireball → Flaming Attacks** in The Old World. Search also understands terms like **Heavy 3** and **FRFSRF**. In the local fifth-edition library, **View original** opens a matched book entry when available.
 
-Links use the active game, the profile field and the source or army when names overlap. A dotted line marks a match. Unclear matches can be looked up with Quick reference. A few supplement entries still have only a citation. Some Inductii templates point to their associated rules because the catalogue lacks a full template.
+Links use the active game, the profile field and the source or army when names overlap. A dotted line marks a match. Unclear matches can be looked up with Quick reference. The [supplement source notes](docs/supplement-sources.md) identify five older Warhound headings that use the corresponding Apocalypse mechanics. Void Hardened Armour flags the boarding effects that still need verification. Some Inductii templates point to their associated rules because the catalogue lacks a full template.
 
 Entries marked **Play summary** are short reminders. Heresy weapon types follow the [second-edition shooting guide](https://www.greypaints.com/post/the-horus-heresy-shooting-phase). The reserve reminders cover [Age of Darkness, pp. 310–311](https://studylib.net/doc/28328669/hh-2.0-brb) and the [reserve actions FAQ](https://assets.warhammer-community.com/horusheresy_faqs%26errata_rulebook_eng_24.09-mx5kndri3o.pdf#page=7). Guard tank commanders use the [2009 Imperial Armour update](https://www.tralfazsolutions.com/MegaBattle/IA1update28AUG.pdf#page=29). Fifth-edition codex reminders include the source in the app.
 
@@ -77,13 +93,13 @@ Each tank and specialist gunner can choose its own weapons. In a Heavy Weapons o
 
 **Army checks** shows the standard Guard chart, points, squad counts, unique characters and selected equipment, transport and officer restrictions. A platoon fills one Troops slot. Select a missing role to browse other choices, or a unit warning to return to the affected selection. Checks are advisory. Confirm mission exceptions, custom items, Imperial Armour and alliances separately. Allied Guard units get selection checks without a second compulsory chart.
 
-Existing rosters copy shared squad loadouts to each selected squad when opened. A previously oversized weapons team can trigger a warning. Squadron upgrades charged per vehicle now count towards the total. Use the updated builder on both devices when moving lists with individual loadouts.
+Existing rosters copy shared squad loadouts to each selected squad when opened. A previously oversized weapons team can trigger a warning. Squadron upgrades charged per vehicle now count towards the total.
 
-### Optional personal PDF library on Windows
+## Optional personal PDF libraries on Windows
 
 Use this with the local desktop copy only. The public website has no personal book library or PDF upload.
 
-The catalogue works independently of this step. To add your own books, put the PDFs together in one folder. The indexer recognises `Rulebook 5th.pdf`, `Codex - Space Marines - 2008.pdf`, `Codex - Grey Knights 5th.pdf` and similar filenames. Use the army names in `index_books.py`. The indexer uses Windows English OCR for scans. This setup was tested with Python 3.12.
+The catalogue works independently of this step. Use a dedicated PDF folder for each game. For fifth edition the indexer recognises `Rulebook 5th.pdf`, `Codex - Space Marines - 2008.pdf`, `Codex - Grey Knights 5th.pdf` and similar filenames. Use the army names in `index_books.py`. The indexer uses Windows English OCR for scans. This setup was tested with Python 3.12. Add `--include-other` to the index command to include supplements with other filenames.
 
 ```powershell
 python -m pip install --target .cache/pdfdeps pymupdf winrt-Windows.Media.Ocr winrt-Windows.Graphics.Imaging winrt-Windows.Globalization winrt-Windows.Storage.Streams winrt-Windows.Foundation winrt-Windows.Foundation.Collections
@@ -91,11 +107,20 @@ python index_books.py "C:\path\to\your\5th edition books"
 python prepare.py --game fifth
 ```
 
-Reload the app. Select **Books** beside Quick reference to browse, filter to a codex, search all pages or jump to a PDF page number. The left and right arrow keys turn pages. Click an image to zoom. Escape closes the reader without changing the roster. On a phone use **Reference** then **Books** and **Find**.
+For Heresy or The Old World, run the pair of commands for the game you want. These read **every PDF directly inside the selected folder** and use the filenames as book titles.
 
-The **Codex** button opens a suggested matching unit page. Try **Feel No Pain** or **Deep Strike** in Quick reference for a section from the core rules. Select **View original** for diagrams, tables and surrounding paragraphs. Page controls count from the first PDF page, including covers. Automatic recognition can miss words, split sections and link to the wrong entry. Page layout hints are tuned to particular English printings.
+```powershell
+python index_books.py "C:\path\to\your\Heresy books" --game hh
+python prepare.py --game hh
+python index_books.py "C:\path\to\your\Old World books" --game tow
+python prepare.py --game tow
+```
 
-The indexer creates private JPEG pages and search text under `data/books/`. The generated `data/fifth.js` also includes the text. Re-run the last two commands after adding books. Existing rendered pages are reused. The latest input folder determines the active library. To disconnect the library, move `data/books/` outside the project and rebuild `fifth`.
+Reload the app. Select **Books** beside Quick reference to browse, filter to a book, search all pages or jump to a PDF page number. The left and right arrow keys turn pages. Click an image to zoom. Escape closes the reader without changing the roster. On a phone use **Reference** then **Books** and **Find**.
+
+Use **Find in books** from a unit or rule. Select the right page, then **Pin this page**. Reopen the link to move or remove the pin. Pins remember the exact scan on this device. A replacement file needs new pins. Fifth edition also has automatic links to specific English printings. Try **Feel No Pain** or **Deep Strike** and select **View original**. Page controls count from the first PDF page, including covers. Automatic recognition can miss words and headings.
+
+The indexer creates private JPEG pages and search text under `data/books/`. Each local catalogue in `data/` also includes the text for its game. Repeat the two commands when adding new books. Existing rendered pages are reused. The latest input folder determines the active library for that game only. To disconnect one library, move its manifest (`manifest.json`, `manifest-hh.json` or `manifest-tow.json`) outside the project and rebuild that catalogue. Keep the entire `data/` directory private.
 
 ## Data and accuracy
 
@@ -103,7 +128,7 @@ These are pinned community snapshots. The [Heresy XML catalogue](https://github.
 
 The [40K 5th Edition XML catalogue](https://github.com/Pres323/WH40K5E-ImperialGuard/tree/00f7ae247fbaf7388fa85f47e4f9eab7bb315828) supplies 639 unit entries across 22 lists. These include Witch Hunters and five Imperial Armour lists. Additional Forge World units are grouped under Imperial Armour. Dedicated transports are usually options inside a unit. The importer filters out marked homebrew options and Apocalypse roles. Independent catalogue entries and optional PDF search results can differ.
 
-The app calculates points and implements common defaults, swaps, min/max choices, quantity scaling and some conditional modifiers. The builder allows narrative combinations. The army checks currently focus on fifth-edition Imperial Guard. Check other force charts, allies, Rites of War, restricted entries, cross-unit unlocks, magic item budgets, unusual price or stat modifiers and errata against your books. Profile and rule coverage depends on the source files. Some supplement entries have no written description. Portraits represent broad unit types.
+The app calculates points and implements common defaults, swaps, min/max choices, quantity scaling and some conditional modifiers. The builder allows narrative combinations. Check special force charts, allies, Rites of War, restricted entries, cross-unit unlocks, magic item budgets, unusual price or stat modifiers and errata against your books. Profile and rule coverage depends on the source files. Portraits represent broad unit types.
 
 ## Sharing the project
 
@@ -115,7 +140,7 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts.cjs tests/validation.cjs tests/battle-units.cjs tests/battle-state.cjs tests/battle-orders.cjs` with Node 20 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters, army checks and battle tracking. This also reports unresolved supplement references. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
+After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts*.cjs tests/validation*.cjs tests/battle-*.cjs` with Node 22 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters, army checks and battle tracking. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`. With the optional PDF dependencies on Windows, run `python tests/private_library.py` then `node tests/private-reader.cjs` to check generated text and scanned pages in a separate test library.
 
 For the codex, run `node --test tests/codex-data.cjs tests/codex-rules.cjs tests/codex-coverage.cjs`. With Playwright, `node tests/codex-layout.cjs` lays out every default unit on both paper sizes and checks for overflow. `node tests/codex.cjs` saves three illustrated examples, their editable roster files and a low-ink example in `dist/`. The examples use fictional campaign details.
 

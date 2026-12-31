@@ -67,6 +67,7 @@ body.codex-open>#codex{display:grid!important;height:100dvh;grid-template-column
 #cd-pages h2{font:700 14pt/1.15 var(--heading);color:var(--accent);letter-spacing:-.012em}
 .cd-register h2{margin-right:auto}
 .cd-index{display:grid;grid-template-columns:8mm minmax(0,1fr) 38mm 14mm 12mm;gap:2mm;align-items:center;border-bottom:1px solid var(--rule);padding:1.35mm 1mm;font-size:10pt}
+.cd-compact .cd-index{padding-block:.78mm}
 .cd-index strong{font-size:10.5pt;font-weight:650;color:var(--accent)}
 .cd-index span,.cd-index small{display:block;color:var(--muted);font-size:9pt;font-weight:500}
 .cd-index-head span,.cd-index b:last-child{color:var(--bronze);font-weight:700}

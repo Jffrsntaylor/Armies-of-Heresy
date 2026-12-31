@@ -1,4 +1,4 @@
-"""Attach searchable text and reliable scan locations to a local 5e database."""
+"""Attach local searchable pages and optional fifth-edition layout hints."""
 import json
 import re
 import unicodedata
@@ -76,9 +76,9 @@ def core_sections(rows):
             yield title, body
 
 
-def extract(book, folder, sections):
+def extract(book, folder, sections, game="fifth"):
     pages = []
-    core = book["name"] == "Rulebook"
+    core = game == "fifth" and book["name"] == "Rulebook"
     for number in range(1, book["count"] + 1):
         rows = json.loads((folder / f"{number}.json").read_text(encoding="utf8"))
         heads = []
@@ -95,28 +95,41 @@ def extract(book, folder, sections):
         if not heads:
             for _, y, size, raw in sorted(rows, key=lambda row: -row[2]):
                 s = tidy(re.split(r"\.{2,}", raw)[0]).strip(" -~:•")
-                if y < .94 and 4 <= len(s) <= 55 and s.isupper() and len(fold(s)) > 3:
+                prominent = game != "fifth" and y < .5 and size >= 14
+                if y < .94 and 4 <= len(s) <= 55 and (s.isupper() or prominent) and len(fold(s)) > 3:
                     heads.append(s.title())
         text = "\n".join(tidy(raw) for x,y,size,raw in rows)
         pages.append(dict(title=" · ".join(dict.fromkeys(heads[:3]))[:95], text=text))
     return pages
 
 
-def attach_books(db, directory):
-    manifest = directory / "manifest.json"
+def manifest_path(directory, game):
+    return directory / {"fifth": "manifest.json", "hh": "manifest-hh.json", "tow": "manifest-tow.json"}[game]
+
+
+def attach_books(db, directory, game="fifth"):
+    manifest = manifest_path(directory, game)
     if not manifest.exists():
         return
     books = json.loads(manifest.read_text(encoding="utf8"))
     sections, by_book = [], {}
     for book in books:
-        pages = extract(book, directory / book["key"], sections)
+        if not re.fullmatch(r"[a-f0-9]{16}", book["key"]):
+            raise ValueError("Invalid local book identifier")
+        pages = extract(book, directory / book["key"], sections, game)
         book["pages"] = pages
+        if game != "fifth":
+            continue
         by_book[book["name"]] = [
             (fold(page["title"]), fold(page["text"]), {
                 fold(re.split(r"\.{2,}", line)[0]) for line in page["text"].splitlines() if len(line) < 100
             }) for page in pages
         ]
     db["books"] = books
+    if game != "fifth":
+        # Page layouts differ between printings. The reader searches the
+        # indexed text, and readers can pin the page from their own edition.
+        return
     db["sections"] = sections
     indexed = {b["name"]: b["pages"] for b in books}
     for faction in db["factions"]:

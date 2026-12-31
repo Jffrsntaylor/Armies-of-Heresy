@@ -3,7 +3,7 @@
 // Page images and search text live in the user's local data folder.
 // The reader and roster use separate state so looking up a page never edits a list.
 const Books = (() => {
-  let cache, pages = [], current, scale = 100, matches = [];
+  let cache, pages = [], current, scale = 100, matches = [], pin, pinned, changed;
   const reader = document.getElementById("reader");
   const el = id => document.getElementById(id);
   const available = () => !!db?.books?.length;
@@ -35,15 +35,38 @@ const Books = (() => {
     return list.sort((a,b)=>a.rank-b.rank || a.priority-b.priority || a.p.id-b.p.id)
                .slice(0,limit).map(x=>x.p);
   }
-  function link(book,page,query,label){
+  // Store only the book fingerprint and PDF page. A changed scan never
+  // inherits the page number of a previous printing with the same title.
+  function anchor(item,fid,kind="rule"){
+    return "armies-of-heresy.page.v1."+JSON.stringify([game,kind,item.type,item.source||fid,item.name]);
+  }
+  function saved(id){
+    if(!id)return;
+    try{
+      const value=JSON.parse(localStorage.getItem(id));
+      const book=db.books.find(b=>b.key===value?.key);
+      if(book&&Number.isInteger(value.page)&&book.pages[value.page-1])
+        return {name:book.name,page:value.page};
+    }catch{}
+  }
+  function pinnedLink(id,query){
+    const value=saved(id);
+    return value?link(value.name,value.page,query,"Pinned page "+value.page,id):"";
+  }
+  function link(book,page,query,label,id=""){
     if(!available() || !db.books.some(b=>b.name===book))return "";
-    return `<button class="book-link" data-book="${esc(book)}" data-page="${page||0}" data-query="${esc(query)}">${icon("book")}${esc(label)}</button>`;
+    return `<button class="book-link" data-book="${esc(book)}" data-page="${page||0}" data-query="${esc(query)}" data-pin="${esc(id)}">${icon("book")}${esc(label)}</button>`;
+  }
+  function searchLink(item,fid,id){
+    return `<button class="book-link" data-find="${esc(item.name)}" data-fid="${esc(fid)}" data-pin="${esc(id)}">${icon("book")}Find in books</button>`;
   }
   function codex(root,fid){
+    if(!available())return "";
     const book=getFaction(fid)?.name;
-    if(!book || root.expansion)return "";
-    const number=root.pages?.[0];
-    return link(book,number,root.name,number?"View codex entry":"Find in codex");
+    const id=anchor(root,fid,"unit"),number=root.pages?.[0];
+    return pinnedLink(id,root.name)||
+      (game==="fifth"&&!root.expansion&&link(book,number,root.name,number?"View codex entry":"Find in codex",id))||
+      searchLink(root,fid,id);
   }
   function printedPage(book,number){
     // Only trust a printed-to-scan offset after checking the layout of
@@ -55,6 +78,7 @@ const Books = (() => {
       "Grey Knights":[100,93,"Justicar Thawn",2],
       "Chaos Space Marines":[104,94,"Chaos Terminators",0]
     };
+    if(game!=="fifth")return;
     const b=db.books?.find(b=>b.name===book),layout=layouts[book];
     if(!b||!layout||layout[0]!==b.count)return;
     const [,page,landmark,offset]=layout;
@@ -69,7 +93,7 @@ const Books = (() => {
   function results(){
     const query=el("page-search").value;
     const scope=el("book-scope").value;
-    matches=find(query,scope,getFaction(faction)?.name,1200);
+    matches=find(query,scope,getFaction(faction)?.name,Infinity);
     el("page-count").textContent=fmt(matches.length)+(matches.length===1?" page":" pages");
     el("page-list").innerHTML=matches.map(p=>`<button data-open-page="${p.id}" aria-current="${p===current}">
       <small>${esc(p.info)}</small><strong>${esc(p.name)}</strong>
@@ -86,6 +110,7 @@ const Books = (() => {
     if(!p)return;
     const book=db.books[p.bookIndex];
     current=p;
+    if(pin)pinLabel();
     const img=el("scan");
     img.src=`data/books/${book.key}/${p.page}.jpg`;
     img.alt=p.info+" · "+p.name;
@@ -106,9 +131,22 @@ const Books = (() => {
     const next=pages[current.id+delta];
     if(next?.book===current.book)display(next);
   }
-  function open(book="",page=0,query="") {
+  function pinLabel(){
+    const here=pinned?.name===current.book&&pinned.page===current.page;
+    el("pin-page").textContent=here?"Unpin page":pinned?"Move pin here":"Pin this page";
+    el("pin-page").setAttribute("aria-pressed",String(here));
+  }
+  function togglePin(){
+    try{
+      if(pinned?.name===current.book&&pinned.page===current.page)localStorage.removeItem(pin);
+      else localStorage.setItem(pin,JSON.stringify({key:db.books[current.bookIndex].key,page:current.page}));
+      pinned=saved(pin);changed=true;pinLabel();
+    }catch{el("pin-page").textContent="Storage unavailable";}
+  }
+  function open(book="",page=0,query="",id="") {
     if(!available())return;
     init();
+    pin=id;pinned=saved(pin);changed=false;
     reader.innerHTML=`<div class="bar"><span class="book-label">${icon("book")} Personal library</span>
       <button id="browse-pages">${icon("search")}Find</button>
       <strong id="scan-book"></strong>
@@ -122,6 +160,7 @@ const Books = (() => {
           <div class="scroll" id="page-list"></div>
         </div>
         <div class="page-view">
+          ${pin?`<div class="pin-row"><span>Page for <strong>${esc(query)}</strong></span><button id="pin-page"></button></div>`:""}
           <div class="scan-toolbar">
             <button id="prev-page" aria-label="Previous page">${icon("back")}</button>
             <label>PDF <input id="scan-page" type="number" min="1" aria-label="PDF page"></label><span id="scan-length"></span>
@@ -134,6 +173,7 @@ const Books = (() => {
         </div>
       </div>`;
     reader.showModal();
+    if(pin)el("pin-page").onclick=togglePin;
     results();
     const target=page?pages.find(p=>p.book===book && p.page===+page):null;
     display(target||(!book&&!query&&current)||matches[0]||pages.find(p=>p.book===book)||pages[0]);
@@ -164,7 +204,16 @@ const Books = (() => {
       if(e.key==="ArrowLeft")go(-1);
       if(e.key==="ArrowRight")go(1);
     };
-    reader.onclose=()=>{reader.replaceChildren();reader.classList.remove("browsing");};
+    reader.onclose=()=>{
+      reader.replaceChildren();reader.classList.remove("browsing");
+      if(!changed)return;
+      const top=el("sheet").scrollTop;
+      renderSheet();el("sheet").scrollTop=top;
+      if(definition.open&&trail.length){
+        trail.at(-1).scroll=$("#definition .paper").scrollTop;
+        renderDefinition();
+      }
+    };
   }
-  return {open,find,link,codex,available,printedPage};
+  return {open,find,link,codex,available,printedPage,anchor,pinnedLink,searchLink};
 })();

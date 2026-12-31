@@ -175,9 +175,14 @@ const CodexLayout=(()=>{
     }
     let listing=register(false);
     slot.append(listing);
-    function addLine(row){
+    function addLine(row,remaining){
       listing.append(row);
       if(fits())return;
+      // Try narrower row spacing before sending a short tail to another page.
+      if(remaining<=2){
+        listing.classList.add("cd-compact");
+        if(fits())return;
+      }
       row.remove();
       if(listing.children.length===2)listing.remove();
       next();listing=register(true);slot.append(listing);listing.append(row);
@@ -187,7 +192,7 @@ const CodexLayout=(()=>{
       const row=node("a","cd-index",`<span>${numeral(i+1)}</span>
         <strong>${esc(title(u))}${factions.length>1?`<small>${esc(u.faction)}</small>`:""}</strong>
         <span>${esc(u.role)}</span><b>${fmt(u.cost)}</b><b data-folio="cd-u${i}">00</b>`);
-      row.href="#cd-u"+i;addLine(row);
+      row.href="#cd-u"+i;addLine(row,units.length-i);
     });
     sheet("Unit profiles");
     units.forEach((u,i)=>{

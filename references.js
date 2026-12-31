@@ -219,6 +219,61 @@ const References = (() => {
     "Veteran Tank Hunters":"Schfeer’s crew adds 1 to its armour penetration rolls.",
     "Best of the Best":"Other tanks under Grizmund can buy multiple Ace Crew skills. Each vehicle can take a given skill only once."
   };
+
+  // The pinned fifth-edition catalogues include old Warhound search terms
+  // and Forge World characters. Use exact IDs so these reminders also work
+  // before a public download, without changing unrelated namesakes. See
+  // docs/supplement-sources.md for editions and the limits of each source.
+  const warhound="Apocalypse · Warhound Scout Titan · p. 125";
+  const shen="Forge World · Master Harath Shen";
+  const supplementReminders=[
+    [["f205-10e4-a0df-0ded","271c-f21a-d02a-082c","f955-c063-85ab-1641"],"Agile",warhound,
+      "In the Shooting phase the Warhound can shoot normally, fire one primary weapon and move another D6″, or skip shooting and move another 2D6″. Use Fleet of Foot for the extra move."],
+    [["a606-4d3e-721a-5e01","1299-87c6-5116-3f53","a144-4749-3646-122d"],"Reactor Meltdown",warhound,
+      "Only an Apocalyptic Explosion on the Warhound’s catastrophic damage roll triggers a meltdown. Increase the radius to 6D6″. Every model in that radius takes a Destroyer hit."],
+    // IA3 predates fifth edition. Its headings remain searchable, but the
+    // applicable Warhound uses the original Apocalypse super-heavy rules.
+    [["bc44-05b7-255c-4187"],"Enginseer Repairs","Apocalypse · Damage Control",
+      "For the Apocalypse Warhound, use Damage Control in place of this older IA3 rule. At the start of your turn, give up the Titan’s whole turn and roll one D6 per remaining Structure Point. Each 5+ cancels one Weapon Destroyed or Drive Damaged result. You cannot do this while engaged with a gargantuan creature or another super-heavy walker."],
+    [["3175-44a2-4b2a-6ff4"],"Leg Armour","Apocalypse · Warhound Scout Titan and fifth-edition Walkers",
+      "The Apocalypse Warhound uses walker armour in place of the older IA3 leg rule. In close combat, roll armour penetration against its front armour of 14. Against shooting, use the facing presented to the firer, with 14 at the front, 13 at the side and 12 at the rear."],
+    [["052f-fd30-28f5-8c67"],"Targeting","Apocalypse · Super-heavy vehicles",
+      "The Apocalypse equivalent of this IA3 rule lets each Warhound weapon choose a different target. Check each gun’s arc of fire, line of sight and range separately."],
+    [["3843-a768-1f64-66d4"],"Titan Stomp!","Apocalypse · Super-heavy walkers and gargantuan creatures",
+      "For an Apocalypse Warhound, use the stomp attack in place of the older IA3 rule. Instead of normal attacks, roll once to hit each engaged enemy model separately. Charging adds no attacks. Ignore any extra attacks or Destroyer effect from a Titan melee weapon. Driver Stunned prevents stomping until the end of the Titan’s next turn."],
+    [["cd13-57f8-3dc3-d05d"],"Titan Tank Shock","Apocalypse · Super-heavy walkers and gargantuan creatures",
+      "The Apocalypse equivalent of this IA3 rule lets a Warhound Tank Shock enemies blocking its path, except gargantuan creatures and other super-heavy walkers. Apply −1 Leadership to the enemy’s Morale test. Death or Glory is allowed against front armour 14."],
+    [["f2a2-e822-296d-b74d"],"Master of Chirurgery",shen,
+      "While Shen lives, his Narthecium gives him and the Space Marine models in the unit he joins Feel No Pain. For rolls granted by his Narthecium, you may re-roll a failed Feel No Pain roll of 1."],
+    [["8795-3004-2c2b-8369"],"Pride of the Chapter",shen,
+      "While Shen is part of a unit, add 1 to its assault result. Once per Assault phase you may transfer one wound from Shen to another friendly model in the Space Marine infantry unit he has joined. The recipient can attempt any eligible save. Neither benefit applies when Shen is alone."],
+    [["5f1e-6fba-d6c3-999b","de13-6f02-6cb0-2d4b"],"Void Hardened Armour","Imperial Armour IX · Blood in the Void · p. 152",
+      "Commodus wears void-hardened power armour. Enkomi can choose it instead of a jump pack. Both have a normal 3+ armour save. Dark Void Elite also grants void hardening to Narvaez and his chosen Tactical squad for boarding actions. The scenario effects are unverified here. Check Blood in the Void in Imperial Armour IX, page 152, before applying them."]
+  ];
+  const supplementTopics={
+    "Agile":["Reactor Meltdown","Super-Heavy Walker"],
+    "Reactor Meltdown":["Agile","Super-Heavy Walker"],
+    "Leg Armour":["Walker","Super-Heavy Walker"],
+    "Targeting":["Super-Heavy Vehicle","Agile"],
+    "Titan Stomp!":["Super-Heavy Walker","Gargantuan Creature"],
+    "Titan Tank Shock":["Super-Heavy Walker","Gargantuan Creature"],
+    "Master of Chirurgery":["Narthecium","Pride of the Chapter"],
+    "Pride of the Chapter":["Master of Chirurgery"]
+  };
+  function prepareSupplements(db){
+    for(const [ids,name,source,body] of supplementReminders){
+      for(const id of ids){
+        const item=db.rules[id]||db.profiles[id];
+        if(!item||item.name!==name&&!(name==="Master of Chirurgery"&&item.name==="Master of Chirugery"))continue;
+        const fields=item.stats||item,field=item.stats?"Description":"text";
+        if(fields[field]&&!stub(fields[field]))continue;
+        item.name=name;
+        item.source=sourceName(item.source)+" · "+source;
+        fields[field]=body;
+        item.summary=true;
+      }
+    }
+  }
   function prepare(db,game){
     for(const [name,pageOrText,body] of reminders[game]||[]){
       const order=!!body,reserve=game==="hh"&&/^(?:Deep Strike Assault|Flanking Assault|Reserve Reactions)$/.test(name);
@@ -233,6 +288,7 @@ const References = (() => {
       };
     }
     if(game!=="fifth")return;
+    prepareSupplements(db);
     db.rules["guide-heavy-weapons-teams"]={
       name:"Heavy Weapons Teams",source:"Imperial Guard",summary:true,origin:{book:"Imperial Guard",printed:29},
       text:"Each two-man team is a single model for play. When it embarks, count two places against the vehicle’s transport capacity."
@@ -281,6 +337,7 @@ const References = (() => {
         "assult":"assault","deflagerate":"deflagrate","reaping blows":"reaping blow","master 0crafted":"master crafted",
         "pyromanric desolation":"pyromantic desolation","santic":"sanctic"},
     fifth:{"one shot":"one shot only","scout":"scouts","infiltrators":"infiltrate","turbo boost":"turbo boosters",
+        "master of chirugery":"master of chirurgery",
         "frfsrf":"first rank fire second rank fire","fnp":"feel no pain","atsknf":"and they shall know no fear",
         "heavy weapons team":"heavy weapons teams","heavy weapon team":"heavy weapons teams","melta bombs":"melta bomb",
         "morale check":"morale test","morale checks":"morale test","morale tests":"morale test","leadership tests":"leadership test",
@@ -478,6 +535,8 @@ const References = (() => {
       }
       if(game==="fifth"&&item.source==="Imperial Guard"&&Object.hasOwn(guardTopics,item.name))
         targets.push(...guardTopics[item.name]);
+      if(game==="fifth"&&item.summary&&Object.hasOwn(supplementTopics,item.name))
+        targets.push(...supplementTopics[item.name]);
       if(game==="tow"&&["detachment","regimental unit"].includes(name)){
         targets.push("Creating a Detachment","Creating a Regimental Unit","Detachment Special Rules",
           "Regimental Deployment","Regimental Leadership","Regimental Psychology");

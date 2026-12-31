@@ -36,7 +36,7 @@ function roster(name,side,fid,limit) {
 }
 const getFaction = id => db.factions.find(f=>f.id===id);
 const getUnit = key => army.units.find(u=>u.key===key);
-function unit(fid,id) {return {key:uid(),faction:fid,id,choices:{},extras:[],loadoutVersion:2};}
+function unit(fid,id) {return {key:uid(),faction:fid,id,choices:{},extras:[],loadoutVersion:3};}
 function example() {
   if(game==="fifth"){
     const force=db.factions.find(f=>f.name==="Space Marines");
@@ -118,6 +118,7 @@ function refreshDescriptions() {
 }
 function openRoster(r) {
   army=r;
+  Quick.reset();
   for(const u of army.units)Army.upgrade(db,u);
   faction=r.forces[0]; undo=[];redo=[];
   clearSelection();
@@ -212,14 +213,15 @@ function art(n,fid){
   return `<span class="portrait" style="--px:${i%4*100/3}%;--py:${Math.floor(i/4)*100/3}%" aria-hidden="true"></span>`;
 }
 function evaluateRoster(){
+  Quick.invalidate();
+  if(lookup?.kind==="fielded")lookup=null;
   evaluated = new Map(army.units.map(u=>[u.key,Army.evaluate(db,u,army.side)]));
   checks=Validation.check(db,army,evaluated);
   if(checks){
     for(const u of army.units){
       const r=evaluated.get(u.key);
-      if(getFaction(u.faction).name!=="Imperial Guard")continue;
-      r.hasChenkov=checks.hasChenkov;
-      r.warnings=checks.issues.filter(x=>x.key===u.key).map(x=>x.message);
+      if(getFaction(u.faction).name==="Imperial Guard")r.hasChenkov=checks.hasChenkov;
+      r.warnings=[...new Set(checks.issues.filter(x=>x.key===u.key).map(x=>x.message))];
     }
   }
 }
@@ -250,15 +252,18 @@ function render(){
 function catalogueGroups() {
   const f=getFaction(faction), q=Army.fold($("#query").value);
   const groups=new Map();
+  Quick.matches.clear();
   for(const id of f.units) {
     const n=db.nodes[id];
-    if(n.side && n.side!==army.side || !Army.fold(n.name+" "+n.role).includes(q))continue;
+    if(n.side && n.side!==army.side)continue;
+    if(!Army.fold(n.name+" "+n.role).includes(q)&&!Quick.matchOption(n,q))continue;
     const role=n.expansion && !f.expansion?"Imperial Armour":n.role;
     if(!groups.has(role))groups.set(role,[]);
     groups.get(role).push(id);
   }
   const rank=r=>sortRoles.includes(r)?sortRoles.indexOf(r):50;
-  return [...groups].sort(([a],[b])=>rank(a)-rank(b));
+  const onlyOptions=ids=>ids.every(id=>Quick.matches.has(db.nodes[id]));
+  return [...groups].sort(([a,x],[b,y])=>Number(onlyOptions(x))-Number(onlyOptions(y))||rank(a)-rank(b));
 }
 function renderCatalogue() {
   const groups=catalogueGroups().filter(([role])=>!filter||filter===role);
@@ -266,11 +271,12 @@ function renderCatalogue() {
   const sel=preview||getUnit(active)?.id;
   $("#units").innerHTML=groups.map(([role,ids],idx)=>{
     const isOpen=!closed.has(role);
-    ids.sort((a,b)=>db.nodes[a].name.localeCompare(db.nodes[b].name));
+    ids.sort((a,b)=>Number(Quick.matches.has(db.nodes[a]))-Number(Quick.matches.has(db.nodes[b]))||db.nodes[a].name.localeCompare(db.nodes[b].name));
     return `<button class="group-title" data-role="${esc(role)}" aria-expanded="${isOpen}">${icon(roleIcon(role))}${esc(role)}<span>${ids.length}</span>${icon(isOpen?"up":"down")}</button>`+
     (isOpen?ids.map(id=>{
-      const n=db.nodes[id];
-      return `<div class="catalog-row ${id===sel?"selected":""}"><button data-preview="${id}"><span>${esc(n.name)}</span>${points(baseline(id).cost)}</button>${tools("add","plus","Add "+n.name,`data-id="${id}"`)}</div>`;
+      const n=db.nodes[id],match=Quick.matches.get(n);
+      const hint=match?`<small class="option-hint">Option · ${esc(match.name)}</small>`:"";
+      return `<div class="catalog-row ${id===sel?"selected":""}"><button data-preview="${id}"><span>${esc(n.name)}${hint}</span>${points(baseline(id).cost)}</button>${tools("add","plus","Add "+n.name,`data-id="${id}"`)}</div>`;
     }).join(""):"");
   }).join("")||`<div class="empty small">No matching units.<button data-action="clear-filter">Clear filters</button></div>`;
 }
@@ -309,11 +315,20 @@ function renderArmy(){
 }
 
 function showChecks(){
-  const slots=checks.slots.map(({role,count,min,max})=>{
+  let lastForce;
+  const slots=checks.slots.map(({role,count,min,max,points,label,limitText,force=army.forces[0]},i)=>{
     const low=count<min, over=count>max;
-    const bars=Array.from({length:max},(_,i)=>`<i class="${i<count?"taken":i<min?"required":""}"></i>`).join("");
-    return `<button type="button" class="slot${low||over?" flagged":""}" data-action="slot" data-slot="${role}">
-      <strong>${role}</strong><span class="pips" aria-hidden="true">${bars}</span><span>${count} / ${max}</span>${icon("next")}
+    const heading=lastForce!==force&&army.forces.length>1?`<div class="detachment">${esc(getFaction(force).name)}</div>`:"";
+    lastForce=force;
+    const gauge=points||max>8;
+    const ratio=Math.min(100,Math.max(0,100*count/Math.max(1,points?army.limit:max)));
+    const marker=points?Math.min(100,100*(min||max)/army.limit):100;
+    const bars=gauge?`<i class="filled" style="width:${ratio}%"></i><i class="boundary" style="left:${marker}%"></i>`:
+      Array.from({length:max},(_,i)=>`<i class="${i<count?"taken":i<min?"required":""}"></i>`).join("");
+    const amount=points?fmt(count)+" pts":Number.isFinite(max)?count+" / "+max:fmt(count);
+    return heading+`<button type="button" class="slot${low||over?" flagged":""}" data-action="slot" data-slot="${esc(role)}" data-index="${i}">
+      <strong>${esc(label||role)}${limitText?`<small>${esc(limitText)}</small>`:""}</strong>
+      <span class="${gauge?"allocation":"pips"}" aria-hidden="true">${bars}</span><span>${amount}</span>${icon("next")}
     </button>`;
   }).join("");
   const rows=checks.issues.map((issue,i)=>{
@@ -324,21 +339,24 @@ function showChecks(){
       `<button type="button" class="menu-btn issue" data-action="issue" data-index="${i}">${body}${icon("next")}</button>`:
       `<div class="issue">${body}</div>`;
   }).join("");
-  dialog("Army checks",`<p class="eyebrow">Imperial Guard · 5th Edition</p>
-    ${slots?`<p>Standard force organisation · 1–2 HQ and 2–6 Troops. A platoon fills one Troops slot.</p>
-    <div class="chart">${slots}</div>`:""}
+  dialog("Army checks",`<p class="eyebrow">${esc(checks.label||getFaction(army.forces[0]).name)}</p>
+    <p>${esc(checks.help)}</p>
+    ${slots?`<div class="chart">${slots}</div>`:""}
     <div class="review-title">${icon(rows?"warning":"check")}${rows?"Review these selections":"No issues found"}</div>
-    ${rows}<p class="check-footer">Checks cover points, composition and selected Guard restrictions. Confirm mission rules and special exceptions with your opponent.</p>`);
+    ${rows}<p class="check-footer">These checks are advisory. Confirm mission rules, allies and special exceptions with your opponent.</p>`);
 }
 function goToCheck(issue){
   modal.close();
   if(issue.kind==="budget"){settings("settings");return;}
   let u=getUnit(issue.key);
-  if(issue.role){
-    const slot=checks.slots.find(s=>s.role===issue.role);
-    if(slot.count>slot.max)u=army.units.findLast(x=>x.faction===army.forces[0]&&db.nodes[x.id].role===slot.role);
+  if(issue.role&&!u){
+    const fid=issue.force||army.forces[0];
+    const slot=checks.slots.find(s=>s.role===issue.role&&(s.force||army.forces[0])===fid);
+    if(slot&&slot.count>slot.max)u=army.units.findLast(x=>x.faction===fid&&db.nodes[x.id].role===slot.role);
     if(!u){
-      faction=army.forces[0];resetCatalogue();filter=issue.role;showFilter();setPanel("catalogue");render();
+      faction=fid;resetCatalogue();
+      if(catalogueGroups().some(([role])=>role===issue.role)){filter=issue.role;showFilter();}
+      setPanel("catalogue");render();
       return;
     }
   }
@@ -505,7 +523,7 @@ function renderDefinition(){
   $('#definition [data-action="previous-rule"]').hidden=trail.length<2;
   const sheet=$("#definition .paper");
   const title=/\d/.test(label)&&!/\d/.test(item.name)?label:item.name;
-  sheet.innerHTML=`<h2 id="definition-title">${esc(title)}</h2><div class="full-text">${description(item,fid)}</div>${referenceLinks(item,fid)}`;
+  sheet.innerHTML=Quick.star({...entry,name:item.name})+`<h2 id="definition-title">${esc(title)}</h2><div class="full-text">${description(item,fid)}</div>${referenceLinks(item,fid)}`;
   sheet.scrollTop=scroll;
 }
 function showDefinition(button){
@@ -543,18 +561,20 @@ function disclosure(title,html,cat,count=0){
 function referenceLinks(item,fid) {
   if(!Books.available())return "";
   if(item.book)return Books.link(item.book,item.page,item.name,"View original");
+  const id=Books.anchor(item,fid),pin=Books.pinnedLink(id,item.name);
+  if(pin)return pin;
   if(item.origin){
     const {book,printed}=item.origin;
     const page=Books.printedPage(book,printed);
-    if(page)return Books.link(book,page,item.name,"View original");
+    if(page)return Books.link(book,page,item.name,"View original",id);
   }
   if(item.text&&!item.origin){
     const key=References.key(item.name);
     const title=["rapid fire","assault","pistol","heavy","ordnance"].includes(key)?key+" weapons":key;
     const section=refs.sections.get(title)?.item;
-    if(section)return Books.link(section.book,section.page,section.name,"View original");
+    if(section)return Books.link(section.book,section.page,item.name,"View original",id);
   }
-  return `<button class="book-link" data-find="${esc(item.name)}" data-fid="${esc(fid)}">${icon("book")}Find in books</button>`;
+  return Books.searchLink(item,fid,id);
 }
 function platoonOverview(r,fid){
   const rows=r.squads.map(({path,label,report})=>{
@@ -613,8 +633,9 @@ function renderSheet(){
   if (lookup) {
     const {kind,id}=lookup;
     const item=kind==="section"?db.sections[id]:db[kind==="rule"?"rules":"profiles"][id];
-    html=`<button class="back" data-action="back">${icon("back")}Back to unit</button>`+
-      (kind==="unit"?unitSheet(baseline(id),lookup.force||faction):
+    html=Quick.star(lookup)+`<button class="back" data-action="back">${icon("back")}Back to unit</button>`+
+      (kind==="fielded"?unitSheet(lookup.entry.report,lookup.entry.fid,lookup.entry):
+      kind==="unit"?unitSheet(baseline(id),lookup.force||faction):
         `<div class="eyebrow">${esc(lookup.info)}</div><h2>${esc(item.name)}</h2><div class="full-text">${description(item,faction)}</div>
         ${referenceLinks(item,faction)}`);
   } else if (Battle.active()) {
@@ -630,11 +651,12 @@ function hideHits(){
   $("#look").removeAttribute("aria-activedescendant");
 }
 function suggest(){
-  if(!db||!$("#look").value.trim()){hideHits();return;}
+  const all=Quick.scope()==="all";
+  if(!db||all&&!$("#look").value.trim()){hideHits();return;}
   index??=Army.searchIndex(db,faction);
   const query=$("#look").value;
-  hits=Army.search(index,query);
-  const direct=refs.resolve(query,{force:getFaction(faction)?.name,field:"Type"});
+  hits=Quick.filter(index,query);
+  const direct=all&&refs.resolve(query,{force:getFaction(faction)?.name,field:"Type"});
   if(direct&&hits[0]?.term!==Army.fold(query)){
     const hit=index.find(h=>h.kind===direct.kind&&h.id===direct.id);
     if(hit)hits=[hit,...hits.filter(h=>h!==hit)];
@@ -653,12 +675,13 @@ function suggest(){
     if(game==="fifth"&&h.term==="heavy"&&h.kind==="rule")info=source?.endsWith("Rulebook")?"Weapon type":"Vehicle type";
     return {...h,info};
   });
-  if(Books.available() && query.trim().length>=3){
+  if(all && Books.available() && query.trim().length>=3){
     const pages=Books.find(query,"",getFaction(faction)?.name,6);
     hits.push(...pages);
   }
   hit=0;
-  $("#hits").innerHTML=hits.map((x,i)=>`<button role="option" id="hit${i}" aria-selected="${!i}" data-hit="${i}">${icon(["rule","section","page"].includes(x.kind)?"book":x.kind==="unit"?"shield":"scroll")}<span>${esc(x.name)}</span><small>${esc(x.info)}</small></button>`).join("")||'<p>No matching references</p>';
+  const empty=query.trim()||all?"No matching references":Quick.scope()==="saved"?"Star a search result or linked rule to keep it here.":"Add a unit to search your army.";
+  $("#hits").innerHTML=hits.map((x,i)=>`<button role="option" id="hit${i}" aria-selected="${!i}" data-hit="${i}">${icon(["rule","section","page"].includes(x.kind)?"book":["fielded","unit"].includes(x.kind)?"shield":"scroll")}<span>${esc(x.name)}</span><small>${esc(x.info)}</small></button>`).join("")||`<p>${empty}</p>`;
   $("#hits").hidden=false;$("#hits").scrollTop=0;
   $("#look").setAttribute("aria-expanded","true");
   if(hits.length)$("#look").setAttribute("aria-activedescendant","hit0");
@@ -667,6 +690,10 @@ function chooseHit(i){
   if(!hits[i])return;
   const chosen=hits[i];
   hideHits();$("#look").blur();
+  if(chosen.kind==="fielded"){
+    $("#look").value="";
+    Quick.selectEntry(chosen.id);return;
+  }
   if(chosen.kind==="page"){Books.open(chosen.book,chosen.page,$("#look").value);return;}
   lookup={...chosen};openRules.clear();
   $("#look").value=lookup.name;renderSheet();$("#sheet").scrollTop=0;
@@ -774,7 +801,8 @@ async function importFile(file){
       if(!raw.forces.includes(item.faction)||!getFaction(item.faction).units.includes(item.id))throw Error();
       const u=unit(item.faction,item.id);
       if(item.inscriptions)u.inscriptions=Codex.inscriptions(item.inscriptions);
-      if(item.loadoutVersion!==2)delete u.loadoutVersion;
+      if(item.loadoutVersion===2||item.loadoutVersion===3)u.loadoutVersion=item.loadoutVersion;
+      else delete u.loadoutVersion;
       for(const [path,q] of Object.entries(item.choices)){
         if(!Number.isInteger(q)||!Army.validPath(db,u,path))throw Error();
         u.choices[path]=q;
@@ -832,7 +860,7 @@ function handle(action,b) {
     case "cancel":modal.close();break;
     case "checks":showChecks();break;
     case "issue":goToCheck(checks.issues[+b.dataset.index]);break;
-    case "slot":goToCheck({role:b.dataset.slot});break;
+    case "slot":goToCheck(checks.slots[+b.dataset.index]);break;
     case "squad-menu":case "rename-squad":case "copy-squad":case "remove-squad":{
       const path=b.dataset.squad;
       const s=evaluated.get(u.key).squads.find(x=>x.path===path);
@@ -904,8 +932,12 @@ function handle(action,b) {
     case "clear-filter":filter="";$("#query").value="";$("#role-filter").innerHTML="";closed.clear();renderCatalogue();break;
     case "add":{
       const x=unit(faction,b.dataset.id);
-      change(()=>{army.units.push(x);selectUnit(x,true);});
-      $("#army .selected").scrollIntoView({block:"start"});break;
+      const root=db.nodes[x.id];
+      change(()=>{army.units.push(x);selectUnit(x,true);Quick.revealOption(root);});
+      const target=Quick.optionTarget(root);
+      (target||$("#army .selected")).scrollIntoView({block:target?"center":"start"});
+      if(target)notice("Added "+root.name+" with its starting equipment. Review the highlighted choice.");
+      break;
     }
     case "select":case "edit":
       selectUnit(u,editor!==u.key);
@@ -959,17 +991,21 @@ document.addEventListener("click",e=>{
   if(!e.target.closest("#lookup"))hideHits();
   const b=e.target.closest("button");if(!b)return;
   const d=b.dataset;
+  if(d.favourite){Quick.toggle(b);return;}
+  if(d.scope){
+    Quick.setScope(d.scope);hideHits();$("#look").focus();return;
+  }
   if(d.battle){Battle.handle(d.battle,b);return;}
   if(Battle.active() && (d.game||d.force||d.preview||d.role||d.action&&!["cancel","gear","books","back","platoon","squad","previous-rule","close-rule"].includes(d.action)))return;
   if(d.game){if(d.game!==game||document.body.classList.contains("loading"))switchGame(d.game);return;}
   if(!army||document.body.classList.contains("loading"))return;
   if(d.ref!==undefined){showDefinition(b);return;}
-  if(d.book){Books.open(d.book,Number(d.page),d.query);return;}
+  if(d.book){Books.open(d.book,Number(d.page),d.query,d.pin);return;}
   if(d.find){
     const term=Army.fold(d.find);
     const section=db.sections?.find(s=>Army.fold(s.name)===term);
     const match=section||Books.find(d.find,"",getFaction(d.fid)?.name,1)[0];
-    Books.open(match?.book||"",match?.page||0,d.find);
+    Books.open(match?.book||"",match?.page||0,d.find,d.pin);
     return;
   }
   if(d.panel)setPanel(d.panel);
@@ -992,8 +1028,9 @@ $("#query").oninput=()=>{closed.clear();renderCatalogue();$("#units").scrollTop=
 $("#look").oninput=suggest;
 $("#look").onfocus=suggest;
 $("#look").onkeydown=e=>{
-  if($("#hits").hidden||!hits.length)return;
-  if(e.key==="Escape")hideHits();
+  if($("#hits").hidden)return;
+  if(e.key==="Escape"){e.preventDefault();hideHits();return;}
+  if(!hits.length)return;
   if(e.key==="Enter"){e.preventDefault();chooseHit(hit);}
   if(["ArrowDown","ArrowUp"].includes(e.key)){
     e.preventDefault();

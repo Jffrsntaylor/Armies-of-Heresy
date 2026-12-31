@@ -90,6 +90,8 @@ main{flex:1;min-height:0;display:grid;grid-template-columns:minmax(280px,26fr) m
 .points{color:var(--gold);font-weight:600;font-size:16px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .points small{font-size:.85em;font-weight:450}
 .catalog-row .points{font-size:15px}
+.catalog-row .option-hint{display:block;font-size:14px;color:var(--gold);font-weight:500;overflow-wrap:anywhere}
+.editor .option-match{background:#ad813934;box-shadow:inset 3px 0 var(--gold);padding-left:8px}
 .catalog-row button:last-child{padding:2px;color:var(--gold);border:1px solid #8067409c;border-radius:2px;background:#ae8c5810;flex:none}
 .catalog-row button:last-child:hover{background:var(--gold);color:black}
 #army{padding:0 15px 18px}
@@ -152,6 +154,13 @@ dt{font:700 14px Source;color:var(--rubric);margin-right:8px}
 .back{padding-left:0;margin-bottom:15px;font-weight:600}
 .add-sheet{margin:8px 0}
 #lookup{flex:none;padding:14px 16px 16px;background-color:var(--shade)}
+.quick-row{display:flex;align-items:stretch;gap:5px}
+.quick-row>button{border:1px solid var(--line);color:var(--gold);min-width:36px;padding:6px}
+.quick-row>button:hover,.quick-row [aria-pressed=true]{border-color:var(--gold);background:var(--wash)}
+.quick-row [aria-pressed=true] svg,.paper .favourite[aria-pressed=true] svg{fill:currentColor}
+.paper .favourite{float:right;color:var(--rubric);padding:7px;margin:0 0 5px 7px;border:1px solid #2a436c72}
+.paper .favourite:hover{background:#1e3e6920}
+.paper .favourite:focus-visible{outline-color:var(--rubric)}
 .lookup-head{color:var(--gold2);margin-bottom:11px}
 .lookup-head h2{font-size:17px}
 kbd{margin-left:auto;color:var(--dim);border:1px solid #92775578;border-radius:3px;padding:1px 7px;font:13px Source}
@@ -195,7 +204,15 @@ kbd{margin-left:auto;color:var(--dim);border:1px solid #92775578;border-radius:3
 #checks span{margin-left:auto;font-weight:450}
 #checks:hover,.slot:hover,.opt-row>button[data-action=squad-menu]:hover{background:var(--wash);color:var(--gold2)}
 .chart{border-block:1px solid var(--line);margin:12px 0 16px;padding-block:5px}
-.slot{width:100%;display:grid;grid-template-columns:1fr 1fr 44px auto;align-items:center;text-align:left;padding:9px 4px;gap:8px;font-size:15px;font-variant-numeric:tabular-nums}
+.slot{width:100%;display:grid;grid-template-columns:minmax(0,1.35fr) minmax(0,1fr) minmax(44px,max-content) auto;align-items:center;text-align:left;padding:9px 4px;gap:8px;font-size:15px;font-variant-numeric:tabular-nums}
+.slot strong{overflow-wrap:anywhere}
+.slot small{display:block;color:var(--dim);font:14px Source,sans-serif}
+.slot .allocation{position:relative;height:8px;background:#07060680;border:1px solid var(--line)}
+.allocation i{display:block;height:100%;background:var(--gold)}
+.allocation .boundary{position:absolute;width:2px;top:-4px;height:14px;background:var(--gold2);box-shadow:0 0 1px #111}
+.flagged .allocation .filled{background:#c47853}
+.chart .detachment{margin:8px 4px;padding:0;font-size:14px;white-space:normal}
+.slot.flagged .boundary{background:#e88a5c}
 .slot strong{font-weight:550}
 .slot.flagged,.review-title{color:var(--gold)}
 .slot>span:last-of-type{text-align:right}
@@ -377,6 +394,10 @@ body[data-game=fifth]{--bg:#131820;--shade:#1c2637;--line:#474955;--red:#2f5083;
 #page-list span{display:block;color:#c4c4c5;font-size:14px;line-height:1.35}
 .scan-toolbar,.scan-toolbar label{display:flex;align-items:center;justify-content:center;gap:8px;flex:none}
 .scan-toolbar{padding:6px;border-bottom:1px solid var(--line);color:var(--gold2);background:var(--shade)}
+.pin-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:7px 14px;border-bottom:1px solid var(--line);font-size:15px}
+.pin-row span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#pin-page{flex:none;color:var(--gold2);border:1px solid #99835e;padding:5px 10px}
+#pin-page:hover,#pin-page[aria-pressed=true]{background:var(--wash)}
 #scan-page{width:68px;padding:4px 6px;text-align:center}
 #zoom-out{margin-left:18px}
 #zoom-reset{min-width:54px}
@@ -404,7 +425,7 @@ body[data-game=fifth]{--bg:#131820;--shade:#1c2637;--line:#474955;--red:#2f5083;
   #zoom-out{margin-left:6px}
   #scan-page{width:50px;padding-inline:2px}
   #zoom-reset{min-width:45px}
-  [data-game=fifth] .lookup-head{display:flex}
+  [data-game=fifth] .lookup-head,.lookup-head:has(#library-button:not([hidden])){display:flex}
 }
 @media(max-width:500px){
   nav button{font-size:clamp(9px,2.75vw,12px);padding-inline:2px}

@@ -88,10 +88,9 @@ def compile_data(game: str, local: Path | None = None):
     db = catalogue(game, local or fetch(game))
     if local:
         db["revision"] = "local"
-    if game == "fifth":
-        # Only the local desktop command may attach a personal library.
-        from library5 import attach_books
-        attach_books(db, ROOT / "data" / "books")
+    # Only the local desktop command may attach a personal library.
+    from library5 import attach_books
+    attach_books(db, ROOT / "data" / "books", game)
     write_data(game, db, ROOT / "data" / f"{game}.js")
 
 

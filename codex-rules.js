@@ -74,7 +74,7 @@ const CodexRules=(()=>{
   }
 
   function build(db,units,refs){
-    const entries=[],byUnit=new Map(),primaryByUnit=new Map(),seen=new Map(),linked=new Map();
+    const entries=[],byUnit=new Map(),primaryByUnit=new Map(),seen=new Map(),linked=new Map(),items=new Map();
     const pending=pendingIndex(db,refs);
     function links(item,value,field,force){
       if(!useful(value))return [];
@@ -120,6 +120,7 @@ const CodexRules=(()=>{
         if(!seen.has(key)){
           const id="rule-"+(entries.length+1);
           seen.set(key,id);
+          items.set(id,item);
           entries.push({id,name:item.name,kind:body.kind,source,text,
             ...(item.summary?{summary:true}:{}),...(body.missing?{missing:true}:{})});
         }
@@ -176,7 +177,7 @@ const CodexRules=(()=>{
       byUnit.set(unit.id,[...ids]);
     }
     entries.sort((a,b)=>a.name.localeCompare(b.name,"en")||a.source.localeCompare(b.source,"en"));
-    return {entries,byUnit,primaryByUnit};
+    return {entries,byUnit,primaryByUnit,items};
   }
   return {build};
 })();

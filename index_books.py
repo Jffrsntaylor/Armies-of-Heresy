@@ -1,4 +1,4 @@
-"""Optional private 40K 5e library. Build an offline page and heading index in data/."""
+"""Build the local book index for one game from a dedicated PDF folder."""
 from __future__ import annotations
 
 import argparse
@@ -87,25 +87,53 @@ def scan(job):
     return name, count
 
 
+def sources(folder, game, include_other=False):
+    files = sorted((f for f in folder.iterdir() if f.is_file() and f.suffix.lower() == ".pdf"),
+                   key=lambda f: f.name.casefold())
+    if game == "fifth":
+        for name in NAMES:
+            source = next((f for f in files if re.fullmatch(
+                r"(?:Codex - )?" + re.escape(name) + r"(?: - \d{4}.*| 5th)?", f.stem, re.I)), None)
+            if source:
+                files.remove(source)
+                yield name, source
+    if game != "fifth" or include_other:
+        for source in files:
+            yield source.stem, source
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("folder", type=Path)
+    parser.add_argument("--game", choices=["fifth", "hh", "tow"], default="fifth",
+                        help="hh and tow read every PDF directly in the specified folder")
+    parser.add_argument("--include-other", action="store_true",
+                        help="also read fifth-edition supplements with unrecognised filenames")
     parser.add_argument("--workers", type=int, default=4)
     args = parser.parse_args()
-    files = list(args.folder.glob("*.pdf"))
+    if not args.folder.is_dir() or args.workers < 1:
+        parser.error("Choose a PDF folder and at least one worker")
     books, jobs = [], []
-    for name in NAMES:
-        source = next((f for f in files if re.fullmatch(
-            r"(?:Codex - )?" + re.escape(name) + r"(?: - \d{4}.*| 5th)?", f.stem, re.I)), None)
-        if not source:
+    seen = set()
+    for name, source in sources(args.folder, args.game, args.include_other):
+        digest = hashlib.sha256()
+        with source.open("rb") as stream:
+            for chunk in iter(lambda: stream.read(1024*1024), b""):
+                digest.update(chunk)
+        key = digest.hexdigest()[:16]
+        if key in seen:
             continue
+        seen.add(key)
+        if any(b["name"].casefold() == name.casefold() for b in books):
+            parser.error(f"Two files use the title {name}. Give each book a distinct filename.")
         with pdf.open(source) as doc:
+            if doc.needs_pass:
+                parser.error(f"{source.name} needs a password. Choose a readable PDF.")
             size = len(doc)
-        key = hashlib.sha256(source.read_bytes()).hexdigest()[:16]
         books.append(dict(name=name, key=key, count=size))
         jobs.extend((name, str(source), i, min(i+12, size), key) for i in range(0,size,12))
     if not books:
-        parser.error("No recognised 5th Edition PDFs")
+        parser.error("No recognised PDFs for this game")
     DEST.mkdir(parents=True, exist_ok=True)
     total = sum(b["count"] for b in books)
     print(f"Reading {total} pages in {len(books)} books", flush=True)
@@ -113,9 +141,12 @@ def main():
         for name, count in workers.map(scan, jobs):
             if count:
                 print(name, count, flush=True)
-    path = DEST / "manifest.json"
-    path.write_text(json.dumps(books, indent=2), encoding="utf8")
-    print("Page index ready. Run python prepare.py --game fifth to include the library.")
+    from library5 import manifest_path
+    path = manifest_path(DEST, args.game)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(books, indent=2), encoding="utf8")
+    tmp.replace(path)
+    print(f"Page index ready. Run python prepare.py --game {args.game} to include the library.")
 
 
 if __name__ == "__main__":

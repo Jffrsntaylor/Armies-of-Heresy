@@ -33,28 +33,15 @@ const CodexData=(()=>{
     return profile(p,{Range,S,AP,Type});
   }
 
-  // Some catalogue nodes represent a complete pair or a whole model group.
-  // Reconcile just those labelled bundles. The original reports stay intact.
-  function bundledCounts(db,r,stats,weapons){
-    const byPath=new Map(r.chosen.map(c=>[c.path,c]));
+  // Some groups supply the stat line for their children, e.g. Crimson Paladins.
+  function groupCounts(db,r,stats){
     for(const c of r.chosen){
-      if(c.equipped===0 || !c.n.profiles?.length)continue;
+      if(c.n.kind!=="group" || !c.n.profiles?.length)continue;
       const refs=c.n.profiles.map(i=>db.profiles[i]);
-      if(c.n.kind==="group"){
-        const models=r.chosen.filter(m=>m.depth===c.depth+1 && m.n.kind==="model" &&
-          m.path.startsWith(c.path+"/") && !m.n.profiles?.length);
-        const row=stats.find(p=>refs.some(ref=>p.name===ref.name && p.type===ref.type));
-        if(row && models.length)row.count=models.reduce((n,m)=>n+m.copies,0);
-      }
-      if(c.n.kind!=="item" || c.qty!==1 || refs.length!==1)continue;
-      const parent=byPath.get(c.path.slice(0,c.path.lastIndexOf("/")));
-      const p=refs[0];
-      if(!attacks.has(p.type) || /^(Two |2x )/i.test(p.name) || /\(twin-linked\)/i.test(c.n.name))continue;
-      const pair=/^(Two |2x )|sponsons \(pair\)$/i.test(c.n.name) ||
-        /^(Side sponsons \(pair\)|Sponson Mounted Weapons|Sponson Weapons)$/i.test(parent?.n.name);
-      if(!pair)continue;
-      const row=weapons.find(w=>w.name===clean(p.name) && w.type===p.type);
-      if(row)row.count+=(/^Two racks of three/i.test(c.n.name)?5:1)*(c.equipped??c.copies);
+      const models=r.chosen.filter(m=>m.depth===c.depth+1 && m.n.kind==="model" &&
+        m.path.startsWith(c.path+"/") && !m.n.profiles?.length);
+      const row=stats.find(p=>refs.some(ref=>p.name===ref.name && p.type===ref.type));
+      if(row && models.length)row.count=models.reduce((n,m)=>n+m.copies,0);
     }
   }
 
@@ -124,16 +111,17 @@ const CodexData=(()=>{
       const original=source.get(entry.key);
       const r=entry.report;
       const stats=[],weapons=[];
-      for(const p of r.profiles){
+      for(const [i,p] of r.profiles.entries()){
+        if(!p.count)continue;
         if(bodies.has(p.type)){
           const row=characteristics(p);
           if(row)stats.push(row);
         }else if(attacks.has(p.type)){
           const row=weapon(p);
-          if(row)weapons.push(row);
+          if(row)weapons.push({...row,count:entry.weaponCounts[i]});
         }
       }
-      bundledCounts(db,r,stats,weapons);
+      groupCounts(db,r,stats);
       const shown=new Set([...stats,...weapons].map(p=>key(p.name)));
       const gear=equipment(db,r,shown);
       const extras=used.has(entry.key)?[]:(original.extras||[]).map(x=>({...x}));

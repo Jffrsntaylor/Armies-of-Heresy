@@ -69,13 +69,16 @@ test("Guard orders stay with their own officers and do not leak through lasguns 
 });
 
 test("Heresy keeps typed weapons distinct from subtypes and prints attached transport details",()=>{
-  const {entries}=examples.hh;
+  const {entries,units}=examples.hh;
   assert(entries.some(e=>e.name==="Heavy Sub-type"));
   assert(entries.some(e=>e.name==="Heavy"));
   assert(entries.some(e=>e.name==="Legiones Astartes (Blood Angels)"));
   const tactical=forUnit("hh","Tactical Squad");
   assert(tactical.some(e=>e.name==="Rapid Fire"));
-  assert(tactical.some(e=>e.kind==="Transport"&&/Transport Capacity.*12/.test(e.text)));
+  const rhino=forUnit("hh","Rhino Transport",true);
+  assert.equal(units.find(u=>u.label==="Rhino Transport").attachedTo,units.find(u=>u.label==="Tactical Squad").id);
+  assert(rhino.some(e=>e.kind==="Transport"&&/Transport Capacity.*12/.test(e.text)));
+  assert(!tactical.some(e=>e.kind==="Transport"));
   assert(!tactical.some(e=>e.name==="Primarch Unit-type"));
   if(!publicBuild){
     assert(tactical.some(e=>e.name==="Feel No Pain (6+)"));

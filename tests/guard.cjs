@@ -8,6 +8,16 @@ module.exports=async function checkGuard(page){
   await click('[data-action="new"]');
   await page.locator("#force").selectOption({label:"Imperial Guard"});
   await click('#modal [type=submit]');
+  for(const [name,unit] of [["Creed","Company Command Squad"],["Kell","Company Command Squad"],
+    ["Chenkov","Infantry Platoon"],["Conscripts","Infantry Platoon"],["Pask","Leman Russ Squadron"]]){
+    await page.fill("#query",name);
+    assert(await page.locator(".catalog-row").filter({hasText:unit}).locator(".option-hint").count(),name);
+  }
+  await page.fill("#query","Creed");
+  await click('[aria-label="Add Company Command Squad"]');
+  assert.match(await page.locator("#army .option-match").innerText(),/Creed/);
+  assert.equal(await page.locator(".budget b").textContent(),"50");
+  await click('[data-action="undo"]');
   await page.locator("#query").fill("Infantry Platoon");
   await click('.catalog-row [data-action="add"]');
   await page.locator("#army .pick").filter({hasText:"Conscripts"}).click();

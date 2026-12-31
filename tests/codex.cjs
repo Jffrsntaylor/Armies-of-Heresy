@@ -31,7 +31,8 @@ async function checkCodex(p,{pdf=false,publicBuild=false}={}){
       }).map(ref=>ref.dataset.folio);
     });
     assert.deepEqual(broken,[]);
-    assert.equal(await p.locator(".cd-card:not(.cd-continued)").count(),9);
+    assert.equal(await p.locator(".cd-card:not(.cd-continued)").count(),
+      await p.locator("#cd-pages.hh").count()?10:9);
     assert.equal(await p.locator(".cd-missing").count(),0);
     assert.equal(await p.locator("#cd-info").innerText(),"");
     assert.doesNotMatch(await sel("#cd-pages").innerText(),/undefined|NaN|\[object Object\]|data\/books\//);
@@ -58,6 +59,7 @@ async function checkCodex(p,{pdf=false,publicBuild=false}={}){
     await p.waitForFunction(n=>typeof army!=="undefined"&&army?.name===n+" (imported)",roster.name);
     await open();
     const count=await verify();
+    assert.equal(await p.locator(".cd-register").count(),1,"keep the example's contents on the cover");
     const text=await sel("#cd-pages").innerText();
     for(const value of [alias,rule,roster.codex.commander,roster.codex.notes])assert(text.includes(value),value);
     assert.equal(await p.locator("#cd-record").count(),1);

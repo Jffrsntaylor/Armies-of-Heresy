@@ -33,11 +33,8 @@ for(const game of ["hh","fifth","tow"]){
       if(kind==="rule"&&!item.text)assert(ref.related(item).length>=2,item.name);
     }
     t.diagnostic(count+" inline links. "+linked+" of "+fields+" nonempty Type/Special Rules fields have links.");
-    if(gaps.size)t.diagnostic("Still depend on supplements: "+[...gaps].join(", "));
     assert(linked/fields>0.98);
-    assert([...gaps].every(name=>game==="fifth"&&["Agile","Reactor Meltdown","Enginseer Repairs",
-      "Leg Armour","Targeting","Titan Stomp!","Titan Tank Shock","Master of Chirugery",
-      "Pride of the Chapter","Void Hardened Armour"].includes(name)));
+    assert.deepEqual([...gaps],[],"Page-only references remain in "+game);
   });
 }
 
@@ -215,4 +212,84 @@ test("Guard overlay survives delayed catalogue prose and leaves other factions u
   assert.match(profiles.guard.stats.Notes,/Ballistic Skill 3/);
   assert.deepEqual(profiles.other.stats,{Range:"n/a",Notes:"BS 4"});
   assert.equal(profiles.other.origin,undefined);
+});
+
+test("Warhound search terms use the original Apocalypse rules and keep IA3 distinct",()=>{
+  const {fifth}=catalogues;
+  for(const army of [force,"Death Korps of Krieg","Death Korps of Krieg Armoured Battlegroup"]){
+    const agile=fifth.resolve("Agile",{force:army}).item;
+    const meltdown=fifth.resolve("Reactor Meltdown",{force:army}).item;
+    for(const item of [agile,meltdown]){
+      assert.equal(item.source,army+" · Apocalypse · Warhound Scout Titan · p. 125");
+      assert(item.summary&&!item.origin);
+      assert(fifth.related(item,army).some(e=>e.item.name==="Super-Heavy Walker"));
+    }
+    assert.match(agile.text,/one primary weapon.*D6″.*2D6″/);
+    assert.match(meltdown.text,/Apocalyptic Explosion.*6D6″.*Destroyer/);
+  }
+  for(const [name,pattern] of [
+    ["Enginseer Repairs",/Damage Control.*whole turn.*Structure Point.*5\+.*Drive Damaged/],
+    ["Leg Armour",/front armour of 14.*13 at the side.*12 at the rear/],
+    ["Targeting",/different target.*arc of fire/],
+    ["Titan Stomp!",/each engaged enemy model.*Driver Stunned/],
+    ["Titan Tank Shock",/except gargantuan.*−1 Leadership.*Death or Glory/]
+  ]){
+    const item=guardItem(name);
+    assert(item.summary&&!item.origin);
+    assert.match(item.source,/Apocalypse/);
+    assert.match(item.text,/IA3/);
+    assert.match(item.text,pattern);
+  }
+  assert(guardLinks(guardItem("Enginseer Repairs")).includes(guardItem("Damage Control")));
+});
+
+test("Shen and both armour records retain fifth-edition equipment and scenario limits",()=>{
+  const {fifth}=catalogues;
+  const shen=fifth.resolve("Master of Chirurgery").item;
+  assert.equal(shen,fifth.resolve("Master of Chirugery").item);
+  assert.match(shen.source,/Forge World · Master Harath Shen/);
+  assert.match(shen.text,/Narthecium.*Space Marine.*failed Feel No Pain roll of 1/);
+  const pride=fifth.resolve("Pride of the Chapter").item;
+  assert.match(pride.text,/add 1.*assault result.*Once per Assault phase.*one wound.*eligible save/);
+  assert(fifth.related(shen).some(e=>e.item===pride));
+  assert(fifth.links(shen.text,{owner:shen}).some(m=>m.entry.item.name==="Feel No Pain"));
+  const armour=fifth.resolve("Void Hardened Armour").item;
+  assert.equal(armour.text,window.catalogues.fifth.profiles["de13-6f02-6cb0-2d4b"].stats.Description);
+  assert.match(armour.text,/Commodus.*Enkomi.*3\+.*unverified.*Imperial Armour IX, page 152/);
+  const elite=fifth.resolve("Dark Void Elite").item;
+  assert(fifth.links(elite.text,{owner:elite}).some(m=>m.entry.item===armour));
+});
+
+test("supplement reminders survive delayed public prose and only affect the pinned records",()=>{
+  const db={rules:{},profiles:{}};
+  const expected=catalogues.fifth.entries.filter(e=>e.item.summary&&/ · (?:Apocalypse|Forge World|Imperial Armour IX) · /.test(e.item.source));
+  assert.equal(expected.length,15);
+  const local=window.catalogues.fifth;
+  let graph;
+  if(process.env.PUBLIC_BUILD==="1"){
+    require("../dist/site/data/fifth.js");
+    graph=window.catalogues.fifth;
+    window.catalogues.fifth=local;
+    assert(!graph.books&&!graph.sections);
+  }
+  for(const {kind,id,item} of expected){
+    const source=item.source.split(" · ")[0],name=item.name.replace("Chirurgery","Chirugery");
+    const group=kind+"s";
+    db[group][id]=graph?structuredClone(graph[group][id]):kind==="rule"?{name,source,text:""}:
+      {name,source,type:item.type,stats:{Description:null}};
+  }
+  db.rules.unrelated={name:"Agile",source:"Space Marines",text:""};
+  for(const hydrated of [false,true]){
+    if(hydrated){
+      for(const item of Object.values(db.rules))item.text="(See Apoc, pg. 125).";
+      for(const item of Object.values(db.profiles))item.stats.Description="See IA9, pg. 152.";
+    }
+    const refs=R.create(db,"fifth");
+    for(const {id,item} of expected)assert.deepEqual(refs.entries.find(e=>e.id===id).item,item);
+    assert(!db.rules.unrelated.summary);
+  }
+  const agile=db.rules["f205-10e4-a0df-0ded"];
+  agile.text="A new catalogue definition.";
+  R.create(db,"fifth");
+  assert.equal(agile.text,"A new catalogue definition.");
 });

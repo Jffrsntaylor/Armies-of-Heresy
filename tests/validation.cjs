@@ -227,7 +227,9 @@ test("budget includes custom items and allies, without changing reports or other
   const reports = list.evaluate();
   const initial = structuredClone([list.army,reports]);
   const result = Validation.check(db,list.army,reports);
-  assert.deepEqual(result.slots,[]);
+  // Space Marines now have a primary chart. Allied Guard choices cannot
+  // supply the two compulsory Space Marine Troops choices.
+  assert.deepEqual(result.slots.map(s=>s.count),[1,0,0,0,0]);
   assert.ok(result.issues.some(i=>i.kind === "allies" && i.review));
   assert.deepEqual([list.army,reports],initial);
   assert.equal(Validation.check({edition:"hh"},list.army,reports),null);

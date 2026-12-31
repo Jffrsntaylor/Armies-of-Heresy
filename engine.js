@@ -13,10 +13,26 @@ const Army = (() => {
   const weaponGroup=p=>/^(Heavy weapons \(one per team\)|Three Guardsmen must take one of)$/.test(p.name) && low(p)===3;
   const nodeId=path=>path.split("/").pop().split("~")[0];
   const instancePath=(path,index)=>index?path+"~"+index:path;
-  function separate(db,root,c) {
+  function separateV2(db,root,c) {
     return high(c.n)>1 && ((platoon(db,root) && c.path.lastIndexOf("/")===0) ||
       (guard(db,root) && c.n.kind==="model" && c.n.children?.length &&
         (/ with (special|heavy) weapon$/.test(c.n.name) || c.n.profiles?.some(i=>/Vehicle$/.test(db.profiles[i].type)))));
+  }
+  function separate(db,root,c) {
+    if(separateV2(db,root,c))return true;
+    const n=c.n;
+    if(n.kind!=="model" || high(n)<2 || high(n)>8 || !n.children?.length || guard(db,root))return false;
+    // Only open a row per model for small, individually equipped selections.
+    // Army-wide and squadron-wide purchases remain on their original parent.
+    const children=n.children.map(i=>db.nodes[i]);
+    if(!children.some(x=>x.kind==="group"?x.children?.length>1 || !low(x):high(x)>low(x)) ||
+       children.some(x=>/entire unit|whole squad|all models|must all/i.test(x.name)))return false;
+    if(n.profiles?.some(i=>db.profiles[i].type==="Model"))return n.name==="Gyrocopter";
+    return n.profiles?.some(i=>{
+      const p=db.profiles[i];
+      return /Vehicle$|^Knights and Titans$/.test(p.type) ||
+        /^(Dreadnought|Automata|Armiger)\b/.test(p.stats["Unit Type"]);
+    }) || /\b(gunners?|specialists?|speeders?|sentinels?|apothecary|techmarine|medicae|attack bike|long fang|thanatar|shas'ui)\b|(?:with |w\/\s*)(?:heavy|special)\b/i.test(n.name);
   }
   function instances(c){
     return Array.from({length:c.qty},(_,index)=>({...c,path:instancePath(c.path,index),index,total:c.qty,qty:1}));
@@ -60,11 +76,11 @@ const Army = (() => {
 
   // Older rosters stored one set of choices for every copy. Materialise the
   // old defaults first, then fan out the selected subtrees exactly once.
-  function upgrade(db,unit){
+  function upgradeGuard(db,unit){
     const root=db.nodes[unit.id];
-    if(db.edition!=="fifth" || unit.loadoutVersion===2 || !(platoon(db,root)||guard(db,root)||
+    if(db.edition!=="fifth" || unit.loadoutVersion>=2 || !(platoon(db,root)||guard(db,root)||
         root.children?.some(i=>weaponGroup(db.nodes[i])||db.nodes[i].name==="Leman Russ tanks")))return;
-    const original=unit.choices;
+    const original=unit.choices||{};
     unit.choices={...original};
     function visit(parent,path,dest,depth){
       if(!parent.children||depth>24)return;
@@ -73,12 +89,38 @@ const Army = (() => {
         const to=dest+"/"+c.id;
         if(pin || Object.hasOwn(original,c.path))unit.choices[to]=c.qty;
         if(!c.qty)continue;
-        const count=separate(db,root,c)?c.qty:1;
+        const count=separateV2(db,root,c)?c.qty:1;
         for(let i=0;i<count;i++)visit(c.n,c.path,instancePath(to,i),depth+1);
       }
     }
     visit(root,"","",0);
     unit.loadoutVersion=2;
+  }
+
+  function upgrade(db,unit){
+    if(unit.loadoutVersion>=3)return;
+    upgradeGuard(db,unit);
+    const root=db.nodes[unit.id];
+    unit.choices={...unit.choices};
+    // Version 2 already assigned individual paths to Guard squads, their
+    // gunners and tanks. Never copy the first loadout over those paths.
+    function visit(parent,path,depth){
+      if(!parent.children || depth>24)return;
+      for(const c of options(db,parent,path,unit.choices)){
+        if(!c.qty || !c.n.children?.length)continue;
+        const parts=separate(db,root,c)?instances(c):[c];
+        if(parts.length>1 && !separateV2(db,root,c)){
+          const shared=Object.entries(unit.choices).filter(([k])=>k.startsWith(c.path+"/"));
+          for(const {path:to} of parts.slice(1)){
+            if(Object.keys(unit.choices).some(k=>k.startsWith(to+"/")))continue;
+            for(const [k,v] of shared)unit.choices[to+k.slice(c.path.length)]=v;
+          }
+        }
+        for(const part of parts)visit(c.n,part.path,depth+1);
+      }
+    }
+    if(!guard(db,root) && Object.keys(unit.choices).length)visit(root,"",0);
+    unit.loadoutVersion=3;
   }
 
   function validPath(db,unit,path,label=false){
@@ -209,24 +251,33 @@ const Army = (() => {
 
   function evaluate(db, unit, side, squad=null) {
     const chosen = [], profiles = new Map(), rules = new Map(), warnings = new Set();
+    const localProfiles=new Map(), sharedIds=new Set();
     let base = 0, perModel = 0, models = 0;
     const choices = unit.choices || {};
     const root = squad ? squad.n : db.nodes[unit.id];
-    function walk(c, copies, depth, ancestors, inModel) {
+    function walk(c, copies, depth, ancestors, inModel, local=null) {
       if (!c.qty || depth > 28 || ancestors.has(c.id)) return;
       const {id,n,path,qty} = c;
       copies *= qty;
       if (n.kind === "model" && !inModel) models += copies;
       if (n.side && side && n.side !== side) warnings.add(n.name + " requires " + n.side + " allegiance.");
-      chosen.push({...c,copies,depth});
+      const selected={...c,copies,depth};
+      chosen.push(selected);
+      if(c.total>1 && n.kind==="model" && db.edition!=="fifth")
+        local={ids:new Set(),model:selected};
+      const ids=local?.ids||sharedIds;
+      ids.add(id);
+      if(n.target)ids.add(n.target);
       const pask=guard(db,root) && n.children?.some(i=>db.nodes[i].name==="Knight Commander Pask" && choices[path+"/"+i]>0);
       for (const ref of n.profiles || []) {
         let p = db.profiles[ref];
         if(pask&&p.type==="Vehicle")p={...p,name:p.name+" · Pask",stats:{...p.stats,BS:"4"}};
         if(n.name==="Two hot-shot laspistols (twin-linked)"&&p.name==="Hot-shot Laspistol")
           p={...p,name:n.name,stats:{...p.stats,Type:"Pistol, Twin-linked"}};
-        const key = p.name + p.type + JSON.stringify(p.stats);
+        const isolated=local && p.changes?.length;
+        const key = p.name + p.type + JSON.stringify(p.stats)+(isolated?local.model.path:"");
         if (!profiles.has(key)) profiles.set(key,{...p,stats:{...p.stats},count:0});
+        if(isolated)localProfiles.set(profiles.get(key),local);
         profiles.get(key).count += copies;
       }
       for (const ref of n.rules || []) {
@@ -243,7 +294,7 @@ const Army = (() => {
       ancestors.add(id);
       for (const child of list) {
         const parts=separate(db,db.nodes[unit.id],child)?instances(child):[child];
-        for(const part of parts)walk(part,copies,depth+1,ancestors,inModel || n.kind==="model");
+        for(const part of parts)walk(part,copies,depth+1,ancestors,inModel || n.kind==="model",local);
       }
       ancestors.delete(id);
     }
@@ -269,10 +320,25 @@ const Army = (() => {
       else base+=price(c.n,chosen)*c.copies;
     }
     for (const p of profiles.values()) for (const [id,key,op,val] of p.changes||[]) {
-      if(!selectedIds.has(id))continue;
+      const local=localProfiles.get(p);
+      const active=local ? local.ids.has(id)||sharedIds.has(id) : selectedIds.has(id);
+      if(!active)continue;
       if(op==="set")p.stats[key]=val;
       if(op==="append")p.stats[key]+=" "+val;
       if(op==="increment" && Number.isFinite(+p.stats[key]))p.stats[key]=String(+p.stats[key]+Number(val));
+    }
+    // Apply an individual model's armour and other stat modifiers before
+    // merging equal rows. A second Apothecary need not wear the first's kit.
+    if(localProfiles.size){
+      const rows=[...profiles.values()];
+      profiles.clear();
+      for(const p of rows){
+        const scoped=localProfiles.get(p);
+        if(scoped && p.stats.W!=null)scoped.model.modelStats=p.stats;
+        const key=p.name+p.type+JSON.stringify(p.stats);
+        if(profiles.has(key))profiles.get(key).count+=p.count;
+        else profiles.set(key,p);
+      }
     }
     const extra = squad ? 0 : (unit.extras || []).reduce((s,e)=>s + e.qty*e.cost,0);
     const cost = base + perModel*Math.max(1,models) + extra;

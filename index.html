@@ -40,7 +40,7 @@
       <div class="bar"><i data-icon="swords"></i><h2>Unit catalogue</h2><span id="count"></span></div>
       <div id="forces"></div>
       <div class="filter">
-        <label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="Find a unit…" aria-label="Find a unit"></label>
+        <label class="search"><i data-icon="search"></i><input id="query" type="search" placeholder="Find a unit or upgrade…" aria-label="Find a unit or upgrade"></label>
         <button data-action="filter" aria-label="Filter by role" title="Filter by role"><i data-icon="filter"></i></button>
       </div>
       <div id="role-filter"></div>
@@ -77,7 +77,11 @@
       <section id="sheet" class="paper scroll" aria-label="Unit and rule details"></section>
       <section id="lookup" class="panel">
         <div class="lookup-head"><i data-icon="book"></i><h2>Quick reference</h2><button id="library-button" hidden data-action="books" title="Search personal library">Books</button><kbd>/</kbd></div>
-        <label class="search"><i data-icon="search"></i><input id="look" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hits" autocomplete="off" placeholder="Search rules, units, equipment…" aria-label="Search all references"></label>
+        <div class="quick-row">
+          <label class="search"><i data-icon="search"></i><input id="look" type="search" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="hits" autocomplete="off" placeholder="Search rules, units, equipment…" aria-label="Search all references"></label>
+          <button data-scope="roster" aria-label="Search this army" title="Search this army" aria-pressed="false"><i data-icon="shield"></i></button>
+          <button data-scope="saved" aria-label="Favourites" title="Favourites" aria-pressed="false"><i data-icon="star"></i></button>
+        </div>
         <div id="hits" role="listbox" class="scroll" hidden></div>
       </section>
     </aside>
@@ -129,6 +133,7 @@
   <script src="codex-rules.js"></script>
   <script src="codex-layout.js"></script>
   <script src="codex.js"></script>
+  <script src="quick.js"></script>
   <script src="app.js"></script>
 </body>
 </html>

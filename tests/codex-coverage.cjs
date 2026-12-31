@@ -11,7 +11,6 @@ global.window = {catalogues:{}};
 const publicBuild = process.env.PUBLIC_BUILD === "1";
 const path = publicBuild ? "../dist/site/data/" : "../data/";
 const marker = "PRIVATE_BOOK_TEXT_DO_NOT_PRINT";
-const missingFromSupplements = new Set(["Master of Chirugery","Pride of the Chapter","Void Hardened Armour"]);
 
 function text(value,label) {
   assert.ok(typeof value === "string" && value.trim(),label+" has no text");
@@ -108,8 +107,7 @@ for (const [game,count] of [["fifth",22],["hh",29],["tow",47]]) {
       definitions += appendix.entries.length;
       for (const entry of appendix.entries.filter(e=>e.missing)) {
         gaps++;
-        if (!publicBuild) assert.ok(game==="fifth" && missingFromSupplements.has(entry.name),
-          "Missing local definition for "+entry.name);
+        if (!publicBuild) assert.fail("Missing local definition for "+entry.name);
       }
     }
     t.diagnostic(`${cards} cards, ${profiles} profiles, ${weapons} weapons, ${definitions} appendix entries, ${gaps} missing definitions`);
@@ -124,7 +122,7 @@ for (const [game,count] of [["fifth",22],["hh",29],["tow",47]]) {
     }
     const {units,total} = Data.build(db,army);
     assert.equal(total,army.limit);
-    assert.equal(units.length,9);
+    assert.equal(units.length,game==="hh"?10:9);
     for (const value of [army.codex.commander,army.codex.motto,army.codex.notes]) text(value,army.name);
     const inscriptions = units.map(u=>army.units.find(source=>source.key===u.key).inscriptions?.[u.slot]).filter(Boolean);
     assert.ok(inscriptions.length);
@@ -155,6 +153,8 @@ for (const [game,count] of [["fifth",22],["hh",29],["tow",47]]) {
     } else if (game==="hh") {
       assert.equal(new Set(units.map(u=>u.fid)).size,2);
       has(card("Tactical Squad"),"Fury of the Legion");
+      assert.equal(card("Rhino Transport").attachedTo,card("Tactical Squad").id);
+      assert.equal(card("Rhino Transport").cost,35);
       has(card("Infantry Tercio"),"Tercio");
       assert.equal(gun(card("Predator Squadron"),"Lascannon"),2);
       assert.equal(card("Crimson Paladins").stats.reduce((n,p)=>n+p.count,0),5);
