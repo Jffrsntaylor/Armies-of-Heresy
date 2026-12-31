@@ -181,7 +181,9 @@ class Reader:
                 value = number(mod.get("value"))
                 repeat = mod.find("repeats/repeat")
                 if repeat is not None:
-                    if repeat.get("childId") != "model":
+                    # Guard squadron upgrades enumerate the eligible vehicle IDs.
+                    if repeat.get("childId") != "model" and not (
+                            self.book == "Imperial Guard" and label.endswith("(whole squadron)")):
                         continue
                     per_model = True
                 if mod.get("type") == "set":
@@ -245,6 +247,16 @@ class Reader:
         initial = max(1, lo) if preferred and kind != "group" else None
         if key == "f3c8-7936-4e86-fa82":
             initial = 3  # No Terminator Champion in the starting squad.
+        if self.book == "Imperial Guard" and label in (
+                "Company Commander", "Lord Castellan Creed", "Colonel 'Iron Hand' Straken", "Guardsman Marbo"):
+            # The officers stay with their squads. Creed uses his own order
+            # allowance and Straken's combat benefits rely on his aura.
+            omit = {"Independent Character"}
+            if label == "Lord Castellan Creed":
+                omit.add("Senior Officer")
+            if label == "Colonel 'Iron Hand' Straken":
+                omit.update(("Counter-Attack", "Furious Charge"))
+            rules = [rid for rid in rules if self.db["rules"][rid]["name"] not in omit]
         data = clean(name=label, kind=kind, role=role, min=lo, max=hi if hi != 1 else None,
                      default=initial,
                      cost=cost, perModel=per_model, children=children,
@@ -274,6 +286,15 @@ class Reader:
                 uid = self.node(entry, role=role)
                 if uid:
                     units[label] = uid
+            if title == "Imperial Guard" and "Company Command Squad" in units:
+                nodes = self.db["nodes"]
+                armour = next((pid for pid, p in self.db["profiles"].items()
+                               if p["name"] == "Carapace Armour" and p.get("source") == title), None)
+                for cid in nodes[units["Company Command Squad"]].get("children", []):
+                    if armour and nodes[cid]["name"] == "Nork Deddog":
+                        for item in nodes[cid].get("children", []):
+                            if nodes[item]["name"] == "Flak Armour":
+                                nodes[item].update(name="Carapace Armour", profiles=[armour])
             side = "Chaos" if title in CHAOS else "Xenos" if title in XENOS else "Imperium"
             self.db["factions"].append(dict(id=book.get("id"), name=title, side=side,
                                             units=list(units.values()), expansion=expansion))

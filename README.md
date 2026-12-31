@@ -26,7 +26,7 @@ For manual setup, run `python prepare.py` from this folder, then open `index.htm
 
 1. Pick a system in the header. The first visit opens an editable example for each game. **New roster** starts an empty list. Choose an allegiance, army and points limit. Select the roster name to revise them.
 2. In **Unit catalogue**, search or filter by role. Select a name to preview it. The **+** button adds a copy with its starting equipment.
-3. Expand a unit in **Army roster**. Expand its model or sergeant to see the choices underneath. A purchase under a repeated model applies to each copy. For a specialist, reduce the count of ordinary models and increase the count with options. Use **Custom item** for a named adjustment, including a negative correction. The unit menu duplicates or removes that unit.
+3. Expand a unit in **Army roster**. Expand its model or sergeant to see the choices underneath. Each numbered row has its own equipment. When a model has only a quantity counter, the choices apply to every copy. Use **Custom item** for a named adjustment, including a negative correction. The unit menu duplicates or removes that unit.
 4. **Add allies** adds a second army. The two catalogue tabs choose which army receives the next unit. Both armies spend the same budget. Replacing a detachment removes its units after confirmation. Undo and redo work during the active editing session.
 5. The parchment shows the selected profile. Use **Wargear** or **Equipment** to jump to the loadout. Expand a rule or item with **+**. Tap a dotted underline to read a definition. **Back** retraces linked rules and **×** or Escape returns to the same spot on the sheet. Press **/** to search across the active game.
 6. **My rosters** lists saved armies and imports roster JSON. **Export** saves editable JSON, plain text, or a printable list. Browser storage is specific to this browser profile and location. Export JSON backups before moving the folder, changing browsers or clearing browser data.
@@ -42,6 +42,16 @@ Entries marked **Play summary** are short reminders. Heresy weapon types follow 
 ## 40K 5th Edition
 
 Select **40K · 5th** and choose Imperium, Chaos or Xenos. The first visit opens a Space Marines example. Open a unit's **Wargear** and expand a weapon to see its profile. Recognised weapon types such as Rapid Fire and Gauss expand in place. Quick reference searches the full edition. Results include variants from different armies, with the active army prioritised.
+
+### Imperial Guard
+
+Add an **Infantry Platoon** and open either numbered Infantry Squad. Pick a specialist under **Guardsmen** and choose their weapon. The builder adjusts the regulars for you. A weapons team replaces two soldiers. Open the eye for one squad's profile or use **⋯** to rename, duplicate or remove a squad within its limits. The **+** counter adds a fresh squad. The **−** counter removes the last one. Undo reverses a removal.
+
+Each tank and specialist gunner can choose its own weapons. In a Heavy Weapons or Special Weapons Squad, reduce a weapon count to free a slot, then increase another. Three identical weapons are allowed. Use **Quick reference** to follow **Supreme Commander → For the Honour of Cadia! → Fearless** or **Orders → Vox-caster → Leadership Test**.
+
+**Army checks** shows the standard Guard chart, points, squad counts, unique characters and selected equipment, transport and officer restrictions. A platoon fills one Troops slot. Select a missing role to browse other choices, or a unit warning to return to the affected selection. Checks are advisory. Confirm mission exceptions, custom items, Imperial Armour and alliances separately. Allied Guard units get selection checks without a second compulsory chart.
+
+Existing rosters copy shared squad loadouts to each selected squad when opened. A previously oversized weapons team can trigger a warning. Squadron upgrades charged per vehicle now count towards the total. Use the updated builder on both devices when moving lists with individual loadouts.
 
 ### Optional personal PDF library on Windows
 
@@ -67,7 +77,7 @@ These are pinned community snapshots. The [Heresy XML catalogue](https://github.
 
 The [40K 5th Edition XML catalogue](https://github.com/Pres323/WH40K5E-ImperialGuard/tree/00f7ae247fbaf7388fa85f47e4f9eab7bb315828) supplies 639 unit entries across 22 lists. These include Witch Hunters and five Imperial Armour lists. Additional Forge World units are grouped under Imperial Armour. Dedicated transports are usually options inside a unit. The importer filters out marked homebrew options and Apocalypse roles. Independent catalogue entries and optional PDF search results can differ.
 
-The app calculates points and implements common defaults, swaps, min/max choices, quantity scaling and some conditional modifiers. The builder allows narrative combinations. It does not implement a full tournament validator. Check force organisation, allies, Rites of War, restricted entries, cross-unit unlocks, magic item budgets, unusual price or stat modifiers and errata against your books. Repeated copies under a single model choice share their equipment. Profile and rule coverage depends on the source files. Some entries have no written description. Portraits represent broad unit types.
+The app calculates points and implements common defaults, swaps, min/max choices, quantity scaling and some conditional modifiers. The builder allows narrative combinations. The army checks currently focus on fifth-edition Imperial Guard. Check other force charts, allies, Rites of War, restricted entries, cross-unit unlocks, magic item budgets, unusual price or stat modifiers and errata against your books. Profile and rule coverage depends on the source files. Some supplement entries have no written description. Portraits represent broad unit types.
 
 ## Sharing the project
 
@@ -79,6 +89,6 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs` with Node 20 or newer to verify starting entries, rule links, equipment, search and pricing. This also reports unresolved supplement references. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
+After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts.cjs tests/validation.cjs` with Node 20 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters and army checks. This also reports unresolved supplement references. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`.
 
 For the web version run `python publish.py`, `node --test tests/public.cjs` and `node tests/pages.cjs`. The last test serves the public folder on localhost, loads the references in Chrome and reopens the app offline. Set `PAGES_URL` to test a deployed copy.

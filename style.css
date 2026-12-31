@@ -190,6 +190,31 @@ kbd{margin-left:auto;color:var(--dim);border:1px solid #92775578;border-radius:3
 .edit-actions button{padding:0 9px;font-size:14px}
 .edit-actions button:first-child{margin-right:auto}
 .warn{font-size:14px;margin:7px 0}
+#checks{flex:none;gap:9px;color:#b6cea6;border-bottom:1px solid var(--line);font-size:15px;font-weight:650;padding:9px 17px;background:#7a9b600e}
+#checks.review{color:var(--gold);background:linear-gradient(90deg,#9b501819,transparent)}
+#checks span{margin-left:auto;font-weight:450}
+#checks:hover,.slot:hover,.opt-row>button[data-action=squad-menu]:hover{background:var(--wash);color:var(--gold2)}
+.chart{border-block:1px solid var(--line);margin:12px 0 16px;padding-block:5px}
+.slot{width:100%;display:grid;grid-template-columns:1fr 1fr 44px auto;align-items:center;text-align:left;padding:9px 4px;gap:8px;font-size:15px;font-variant-numeric:tabular-nums}
+.slot strong{font-weight:550}
+.slot.flagged,.review-title{color:var(--gold)}
+.slot>span:last-of-type{text-align:right}
+.pips{display:flex;gap:4px}
+.pips i{width:13px;height:13px;border:1px solid #756857;background:#0003}
+.pips .required{border:1px dashed var(--gold)}
+.pips .taken{background:var(--gold);border-color:#ffe4b0;box-shadow:inset 0 0 0 2px #3a2418}
+.review-title{display:flex;align-items:center;gap:8px;font-weight:650;margin-bottom:5px}
+#modal .issue{justify-content:space-between;padding:10px 4px;font-size:15px;overflow-wrap:anywhere}
+.issue small{display:block;color:var(--gold);font-size:14px}
+#modal .check-footer{color:var(--dim);font-size:14px;margin:15px 0 0}
+.individual{padding-left:8px;border-left:2px solid #705935}
+.individual.current{border-color:var(--gold)}
+.individual.current>.opt-row{background:linear-gradient(90deg,#97612c28,transparent)}
+.opt-row>button[data-action=squad-menu]{flex:0 0 32px;justify-content:center;color:var(--gold)}
+.opt-name small.kit{color:#d2cabc}
+.squad-card button>span{min-width:0;overflow-wrap:anywhere}
+.copies>.opt-row>.opt-name{padding-left:5px;color:var(--gold2)}
+.copies>.opt-row>.opt-name small{color:var(--dim)}
 .empty{padding:10% 5%;text-align:center}
 .empty img{max-width:86px;opacity:.54;margin-bottom:12px}
 .empty p{margin:12px 0}

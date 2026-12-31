@@ -18,12 +18,12 @@ const References = (() => {
   // Short, original play reminders for terms without a definition in the
   // pinned catalogues. Page identifiers are for optional private navigation.
   const orders=[
-    ["Orders",29,"Issue orders in the Shooting phase, senior officers first, before the officer’s squad shoots or runs. Choose a friendly non-vehicle unit in command range, including the officer’s own squad. An officer cannot issue orders while in combat, embarked, falling back or gone to ground unless an exception applies.\n\nThe target cannot be embarked, have run, shot or already received an order this turn. Normally it cannot be falling back or gone to ground. Test the unit’s Leadership. On success, carry out the order immediately and finish its shooting for this phase. On failure it can act normally.\n\nDouble 1 grants an extra order without a test. Double 6 ends all orders for your side this phase."],
+    ["Orders",29,"At the start of the Shooting phase, resolve Company Command orders first, then Platoon Command orders. An officer must finish giving orders before the command squad shoots or runs. The officer cannot be locked in combat, falling back, gone to ground or embarked, except in a Mobile Command Vehicle.\n\nName the order and a friendly non-vehicle unit in command range. This can be the officer’s own squad. The target cannot be embarked, have run, shot or already received an order this turn, even a failed one. Units falling back or gone to ground need Get Back in the Fight!\n\nThe target takes a Leadership test. Check Vox-caster, Aura of Discipline and Listen Up, Maggots! for benefits. On success, act immediately. The unit has no further actions this Shooting phase unless the order says otherwise. On failure it may act normally.\n\nDouble 1 grants the officer an immediate free extra order without a test. Double 6 fails and stops every officer on your side from giving further orders this phase."],
     ["Bring it Down!",30,"Choose a vehicle, vehicle squadron, monstrous creature or unit of monstrous creatures the officer can see. The ordered unit shoots it immediately with Twin-linked weapons."],
     ["Fire on my Target!",30,"Choose an enemy the officer can see. The ordered unit fires at it immediately. The target must re-roll successful cover saves against these shots."],
     ["Get Back in the Fight!",30,"Only a unit falling back or gone to ground can receive this order. It immediately regroups even if normally ineligible, or gets up. It may shoot and assault normally this turn."],
     ["First Rank, FIRE! Second Rank, FIRE!",36,"Shoot immediately at a visible target. Each lasgun fires three times within 12″. Beyond 12″ and up to 24″, each stationary lasgun fires twice if the unit did not move."],
-    ["Incoming!",36,"Go to ground immediately with a +2 cover save bonus in place of the usual +1. The unit normally cannot act again until the end of its following turn."],
+    ["Incoming!",36,"Apply Going to Ground immediately with a +2 cover save bonus in place of the usual +1. The unit normally cannot act again until the end of its following turn."],
     ["Move! Move! Move!",36,"Run immediately. Roll three dice and use the highest die for the distance in inches."],
     ["For the Honour of Cadia!",57,"Creed’s order gives the unit Fearless and Furious Charge until the end of this turn."],
     ["Like the Wind!",64,"The ordered unit shoots immediately without running, then moves D6″ in a direction you choose."]
@@ -41,6 +41,16 @@ const References = (() => {
       ["Melee","Use this profile when fighting in close combat. Apply its Strength, AP and special rules to the attacks made with it."],
     ],
     fifth:[
+      ["Leadership Test","Roll 2D6. Pass if the total is at most the applicable Leadership after modifiers. Normally use the highest Leadership in the unit."],
+      ["Invulnerable Save","This saving throw is unaffected by the attacker’s AP. Choose one available save for a wound. A rule that specifically forbids invulnerable saves still applies."],
+      ["Armour Penetration","Compare Strength + D6 with the Armour Value on the facing struck. Equal means a glancing hit, higher means a penetrating hit, lower means no damage. Ordnance rolls two dice and uses the higher."],
+      ["Morale Test","Make a Leadership test with any Morale modifiers. Double 1 always passes. On failure, fall back unless a special rule intervenes. Passing Morale automatically does not grant automatic success on Pinning or other Leadership tests."],
+      ["Regrouping","Just before moving, a unit falling back can take a Leadership test if at least half strength, in coherency and with no enemies within 6″. On failure keep falling back. On success move up to 3″, ignoring difficult terrain but testing for dangerous terrain. No further movement this phase. Count as moving when shooting.\n\nIf assaulted while falling back, test once the enemy is in range even if normally ineligible. On success regroup in place and fight. On failure the unit is destroyed."],
+      ["Going to Ground","After the enemy rolls to wound, before saves or casualties, take +1 to cover saves or a 6+ save in the open. The unit cannot act voluntarily until the end of its next turn. It still tests Morale and fights if assaulted, without the benefit of defending cover. Falling back ends this effect."],
+      ["Instant Death","An unsaved wound from an attack with Strength at least twice the model’s Toughness normally removes the model regardless of remaining wounds. Use base Toughness for this comparison. Check for Eternal Warrior."],
+      ["Perils of the Warp","Double 1 or double 6 on a psychic test causes one wound. Only invulnerable saves apply, and successes must be re-rolled. On double 1 the power still works even if the psyker dies."],
+      ["Ordnance Barrage","For vehicle guns that allow direct fire, use the usual Ordnance rules and ignore minimum range when firing directly. Indirect fire requires a stationary vehicle. It cannot fire other weapons. Use Barrage, apply minimum range and impose −1 Leadership on Pinning tests caused by this salvo."],
+      ["Night Fighting","Choose a target, then roll 2D6 × 3″ for spotting distance. If the target is farther away, the unit loses its shooting. Barrage and Ordnance Barrage can still fire in the dark, adding D6″ of scatter on a miss."],
       ["Outflank","During deployment, declare which eligible units with Scouts or Infiltrate are outflanking. Roll a D6 on arrival from reserves. Use the left short edge on 1–2, the right on 3–4, or either on 5–6. Units bringing their dedicated transport this way must enter aboard it."],
       ["Psychic Shooting Attack","This uses a ranged shot and normally counts as an Assault weapon. Check line of sight and normal shooting restrictions. Only the targeted unit can then be assaulted. Extra powers do not grant extra shots. If allowed multiple shots from different weapons, a psyker can substitute powers for them but cannot repeat a power that turn."],
       ["Poisoned","Against a target with Toughness, use the wound roll printed in brackets. This gives no bonus against vehicles. See Poisoned Weapon for the close combat rule."],
@@ -50,7 +60,6 @@ const References = (() => {
     ]
   };
   const corrections={
-    "Desert Raider":"Al’Rahem can issue two orders per turn within 12″. Choose from Bring it Down!, First Rank, FIRE! Second Rank, FIRE! and Like the Wind!",
     "Grav Chute Insertion":"Even after moving flat out, a Valkyrie or Vendetta can drop passengers at a point along its flight path. Use Deep Strike. If the squad scatters, every model tests for dangerous terrain. If any model cannot deploy, the whole squad is destroyed.",
     "Look out - Arghh!":"While a Bodyguard survives, each time the enemy wounds the Command Squad, resolve up to two wounds assigned to the Company Commander against the Bodyguards instead.",
     "Combined Squad":"At deployment, combine Infantry Squads from the same platoon if you wish. Conscripts, Veterans and other squad types cannot join this way. The combined unit stays together for the battle and can embark only if the entire unit fits.",
@@ -63,6 +72,145 @@ const References = (() => {
     "Jamming Beacon":"Within 6″ of the Land Speeder Storm, gear that prevents Deep Strike scatter stops working. Enemy units attempting to Deep Strike there scatter 4D6″ in place of 2D6″.",
     "Cluster Mines":"After placing terrain, declare the mines and secretly record one area terrain feature per equipped Scout Bike Squad, even if split into Combat Squads. Each feature can be mined once. After the first unit of either side moves in, resolve 2D6 Strength 4, AP – shooting hits without cover saves. Use rear armour for vehicles, then expend the mines."
   };
+  // The standard and named officers have different menus. Keep the names in
+  // the text so they link directly, even when the player has no local books.
+  const officers={
+    "Senior Officer":[30,"Company commanders, including Straken, may issue up to two orders per turn within 12″.",[1,2,3,4,5,6]],
+    "Junior Officer":[36,"A platoon commander may issue one order per turn within 6″.",[4,5,6]],
+    "Supreme Commander":[57,"Creed may issue up to four orders per turn within 24″.",[1,2,3,4,5,6,7]],
+    "It's Up to Us, Lads":[59,"After every other officer has finished, Bastonne may attempt one order for his own squad.",[1,2,4,5,6]],
+    "Desert Raider":[64,"Al’Rahem may issue up to two orders per turn within 12″.",[1,4,8]],
+    "Taskmaster":[65,"Chenkov may issue up to two orders per turn within 12″.",[3,6]]
+  };
+  // Printed pages in the fifth-edition Guard codex. These are independent
+  // play reminders, scoped to the Guard versions of the catalogue entries.
+  const guardSummaries={
+    "Artillery Bombardment":[31,"The Master of Ordnance must have stayed still in the preceding Movement phase. Fire at unlimited range with Strength 9, AP 3, Ordnance Barrage 1. Always scatter. On a Hit use the small arrow and 2D6″, otherwise use the arrow and 3D6″. Subtract his Ballistic Skill if he sees the target."],
+    "Telepathic Relay":[31,"While the Astropath lives, add 1 to your reserve rolls. For units arriving by Outflank, you may re-roll the die that determines the entry edge."],
+    "Intercept Reserves":[31,"While the Officer of the Fleet lives, your opponent subtracts 1 from reserve rolls. You may make the opponent re-roll the entry edge for units arriving by Outflank."],
+    "Aura of Discipline":[32,"Friendly units within 6″ may use Leadership 10 from the Lord Commissar for Morale, Pinning and tests to receive orders."],
+    "Summary Execution":[32,"After a failed Morale test, remove the model with the highest Leadership in the unit, regardless of wounds left. Exclude all Commissars of either rank and break ties randomly. Re-roll the test. If it fails again, fall back normally."],
+    "It's For Your Own Good":[33,"If a Primaris Psyker suffers Perils of the Warp while in a unit with a Commissar of either rank, immediately remove the psyker as a casualty."],
+    "Blessing of the Omnissiah":[34,"In the Shooting phase a Techpriest touching a damaged vehicle may repair it instead of shooting unless falling back or gone to ground. Roll D6 and add 1 per Servitor equipped with a Servo Arm. On 5+ repair one Weapon Destroyed or Immobilised result. A restored weapon can fire from the following Shooting phase."],
+    "Righteous Fury":[35,"When the Priest and his unit charge, re-roll failed close combat hit rolls that turn. Ogryns and Ratlings receive no benefit."],
+    "Eviscerator":[35,"Treat this two-handed weapon as a Power Fist. Roll one extra D6 for armour penetration."],
+    "Rosarius":[35,"The bearer has a 4+ invulnerable save."],
+    "Platoon Standard":[36,"While the bearer lives, add one wound to the squad’s score when determining the close combat result."],
+    "Mobile Command Vehicle":[39,"An officer aboard a Chimera can issue orders. Measure command range and check line of sight from any point on the hull. Embarked squads remain ineligible to receive orders."],
+    "Hunting Lance":[44,"Use on the Rough Riders’ first charge only. Treat it as a Power Weapon at Strength 5 and Initiative 5. No extra attack for carrying a second close combat weapon."],
+    "Special Operations":[46,"Before deployment announce one mission per Storm Trooper squad.\n\nReconnaissance grants Scouts and Move Through Cover.\n\nAirborne Assault lets the squad re-roll scatter when it uses Deep Strike.\n\nBehind Enemy Lines grants Infiltrate and adds Pinning the first time the squad fires."],
+    "Psyker (Sanctioned Psykers Only)":[47,"Only Sanctioned Psykers have the Psyker rule. Use Psychic Choir to resolve the squad’s power."],
+    "Psychic Choir":[47,"The squad uses powers as one psyker. Measure range and check line of sight from any Sanctioned Psyker in the squad."],
+    "Ultimate Sanction":[47,"If the squad suffers Perils of the Warp, the Overseer removes D3 Sanctioned Psykers as casualties in its place. If the Overseer is dead, every Sanctioned Psyker suffers the attack."],
+    "Soulstorm":[47,"Psychic Shooting Attack with 36″ range, Assault 1 and Large Blast. Strength equals the number of Sanctioned Psykers in the squad. Roll D6 for AP each time."],
+    "Lumbering Behemoth":[48,"Stationary or at combat speed, a Leman Russ can fire its turret gun in addition to its normally permitted weapons, even if the turret fires Ordnance. At cruising speed, roll for the maximum move each time, 6″ + D6″."],
+    "Vanquisher Battle Cannon":[49,"Roll one extra D6 for armour penetration against vehicles."],
+    "Eradicator Nova Cannon":[49,"Ignores Cover. The target cannot take cover saves against wounds from this gun."],
+    "Inferno Cannon":[50,"Place the narrow end of the template within 12″ of the gun. The wide end must be at least as far from the gun as the narrow end. Resolve the shot as a normal Template weapon."],
+    "Accurate Bombardment":[52,"When firing a Griffon Heavy Mortar, you may re-roll the scatter die."],
+    "Limited Ammunition":[54,"The Manticore carries four Storm Eagle Rockets. Fire at most one per turn. Each rocket produces D3 blasts and cannot be replaced."],
+    "Tactical Genius":[57,"During deployment, choose one infantry or vehicle unit in Creed’s army. It gains Scouts for the battle."],
+    "Listen up Maggots!":[57,"While Kell is in an officer’s unit, squads receiving that officer’s orders may use the officer’s Leadership for the test."],
+    "Sworn Protector":[57,"While Kell and Creed share a unit, Kell gains Look Out – Arghh! to protect Creed."],
+    "Leman Russ Tank Ace":[58,"Mark Pask’s Leman Russ. That tank can use his Ballistic Skill of 4. If it is destroyed, Pask dies with it."],
+    "Crack Shot":[58,"Only if Pask’s Leman Russ stayed still in the Movement phase, apply these benefits to its shots this turn. Against vehicles add 1 to armour penetration. Against monstrous creatures you may re-roll failed wound rolls."],
+    "Never Give Up, Never Surrender!":[59,"While Bastonne lives, his squad may always attempt to regroup when falling back, regardless of normal restrictions."],
+    "Man of Adamantium":[60,"Straken’s profile includes his bionic enhancements. His close combat attacks ignore armour saves and roll one extra D6 for armour penetration."],
+    "Loner":[61,"Orders issued to Marbo automatically fail."],
+    "He's Behind You":[61,"Marbo always starts in reserve. When available, place him anywhere more than 1″ from every enemy model. He may shoot normally but cannot move or assault on arrival."],
+    "Envenomed Blade":[61,"Marbo’s close combat attacks are Poisoned (2+). Apply the Poisoned Weapon rules."],
+    "Catachan Devils":[62,"Harker and his squad gain Infiltrate, Stealth and Move Through Cover. Only Harker has Feel No Pain and Relentless from his own profile."],
+    "Inspirational Hero":[63,"Yarrick and his unit are Fearless and re-roll failed close combat hit rolls on the turn they charge. Friendly units within 12″ of Yarrick are Stubborn."],
+    "Iron Will":[63,"When Yarrick loses his last wound, lay him down. At the start of your next turn roll D6. On 3+ he stands with one wound. If that would put him in base contact with an enemy, place him more than 1″ from all enemies. On 1–2 remove him."],
+    "Bale Eye":[63,"Fire this Hot-shot Laspistol alongside another weapon. Its bonus close combat attack is already included in Yarrick’s profile."],
+    "Loyal to the End":[67,"Nork has Look Out – Arghh! and cannot be chosen for Summary Execution. If a Commissar executes Nork’s commander, immediately remove that Commissar too."],
+    "Hunter-Killer Missile":[70,"Fire once per game as an additional krak missile at unlimited range, using Ballistic Skill 3."],
+    "Camo Netting":[70,"The vehicle has Stealth if it stayed still in the previous friendly Movement phase."],
+    "Regimental Standard":[71,"While the bearer lives, count one extra wound for the squad’s close combat result. Friendly units within 12″ re-roll failed Morale tests and Pinning tests."],
+    "Vox-caster":[71,"Re-roll a failed Leadership test to receive orders when both the officer’s Command Squad and the receiving unit have a vox-caster."],
+    "Battle Klaw":[92,"Yarrick’s klaw counts as a Power Fist."],
+    "Grenadiers":[98,"Replace the squad’s Flak Armour with Carapace Armour. A squad led by Harker cannot take this doctrine."],
+    "Forward Sentries":[98,"Each Veteran receives a Camo Cloak and the squad gains Snare Mines."],
+    "Demolitions":[98,"Every member of the squad gets a Melta Bomb. One Veteran also carries a Demolition Charge."]
+  };
+  // Anchor shared kit to its actual definition. The codex itself redirects
+  // to the core book for some equipment and universal rules.
+  const guardPages=new Map();
+  for(const [book,pages] of Object.entries({
+    "Imperial Guard":{
+      34:["Servo Arm","Mindlock"],39:["Chimera"],40:["Snare Mines"],42:["Bulky","Ripper Gun"],46:["Hot-shot Lasgun"],
+      48:["Battle Cannon"],49:["Demolisher Siege Cannon","Punisher Gatling Cannon","Executioner Plasma Cannon","Exterminator Autocannon"],
+      50:["Melta Cannon"],51:["Twin-linked Hydra Autocannon","Auto-targeting System"],52:["Enclosed Crew Compartment"],
+      53:["Earthshaker Cannon","Bastion-breacher Shells","Medusa Siege Cannon","Griffon Heavy Mortar","Colossus Siege Mortar"],
+      54:["Storm Eagle Rockets"],56:["Valkyrie","Vendetta","Hellstrike Missile","Multiple Rocket Pod"],61:["Ripper Pistol"],
+      68:["Autocannon","Boltgun","Bolt Pistol","Demolition Charge","Flamer","Grenade Launcher (Frag)","Grenade Launcher (Krak)",
+          "Heavy Bolter","Heavy Flamer","Hot-shot Laspistol"],
+      69:["Lasgun","Laspistol","Lascannon","Meltagun","Missile Launcher (Frag)","Missile Launcher (Krak)","Mortar",
+          "Multi-melta","Plasma Cannon","Plasma Gun","Plasma Pistol","Shotgun","Sniper Rifle"],
+      70:["Dozer Blade","Extra Armour","Heavy Stubber","Multi-laser"],
+      71:["Flak Armour","Carapace Armour","Power Armour","Refractor Field","Camo Cloak","Medi-pack",
+          "Storm Bolter","Searchlight"]
+    },
+    Rulebook:{
+      30:["Blast","Large Blast"],31:["Twin-Linked","Sniper"],32:["Barrage","Melta"],36:["Frag Grenades","Defensive Grenades"],
+      42:["Power Fist","Power Weapon","Poisoned Weapon","Close Combat Weapon","Close-Combat Weapon"],
+      47:["Independent Character"],50:["Force Weapon","Psyker"],62:["Smoke Launchers"],63:["Krak Grenades","Melta Bomb"],
+      74:["Counter-Attack","Eternal Warrior"],75:["Fearless","Feel No Pain","Fleet","Furious Charge","Hit and Run","Infiltrate","Move Through Cover"],
+      76:["Scouts","Stealth","Stubborn","Relentless"],95:["Deep Strike"]
+    }
+  }))for(const [page,names] of Object.entries(pages))for(const name of names)guardPages.set(name,{book,printed:+page});
+  const aircraft={Capacity:"12 models, excluding Ogryns","Access Points":"3 (one on each side and one at the rear)","Fire Points":"None"};
+  const guardStats={
+    "Hunter-Killer Missile":{Range:"Unlimited"},
+    "Hunting Lance":{"Str.":"5"},
+    "Mortar":{Range:"48″",Type:"Heavy 1, Blast, Barrage"},
+    "Inferno Cannon":{Range:"Template"},
+    "Valkyrie":aircraft,"Vendetta":aircraft
+  };
+  const guardTopics={
+    "Junior Officer":["Orders"],"It's Up to Us, Lads":["Orders"],"Intercept Reserves":["Telepathic Relay"],
+    "Tactical Genius":["Supreme Commander"],"Sworn Protector":["Listen up Maggots!"],
+    "Summary Execution":["Stubborn","Loyal to the End"],"Never Give Up, Never Surrender!":["Regrouping"],
+    "Get Back in the Fight!":["Regrouping","Going to Ground"],
+    "Send in the Next Wave":["Taskmaster","Forward, You Dogs!"],
+    "Stalk the Enemy":["Desert Raider"],"Cold Steel and Courage":["Gung-ho","Man of Adamantium"],
+    "Lasgun":["First Rank, FIRE! Second Rank, FIRE!"],
+    "Combined Squad":["Heavy Weapons Teams"],"Chimera":["Mobile Command Vehicle","Amphibious","Heavy Weapons Teams"],
+    "Valkyrie":["Grav Chute Insertion","Heavy Weapons Teams"],"Vendetta":["Grav Chute Insertion","Heavy Weapons Teams"],
+    "Psychic Choir":["Soulstorm","Weaken Resolve","Ultimate Sanction"],
+    "Soulstorm":["Psychic Choir"],"Weaken Resolve":["Psychic Choir"],
+    "Leman Russ Tank Ace":["Crack Shot","Lumbering Behemoth"],"Crack Shot":["Leman Russ Tank Ace"],
+    "Regimental Standard":["Platoon Standard"],"Platoon Standard":["Regimental Standard"],
+    "Hunter-Killer Missile":["Missile Launcher (Krak)"],
+    "Large Blast":["Blast"],"Storm Eagle Rockets":["Limited Ammunition"],
+    "Griffon Heavy Mortar":["Accurate Bombardment"],"Twin-linked Hydra Autocannon":["Auto-targeting System"],
+    "Deathstrike Missile":["T-minus five minutes to launch...and counting"],
+    "T-minus five minutes to launch...and counting":["Deathstrike Missile"],
+    "Missile Launcher (Frag)":["Missile Launcher (Krak)"],"Missile Launcher (Krak)":["Missile Launcher (Frag)"],
+    "Grenade Launcher (Frag)":["Grenade Launcher (Krak)"],"Grenade Launcher (Krak)":["Grenade Launcher (Frag)"]
+  };
+  function prepareGuard(item){
+    if(item.source!=="Imperial Guard"||item.type==="Vehicle"||item.type==="Unit")return;
+    if(item.name==="Psyker (Santioned Psykers Only)")item.name="Psyker (Sanctioned Psykers Only)";
+    const name=item.name,profile=item.stats;
+    if(guardPages.has(name))item.origin=guardPages.get(name);
+    if(profile&&Object.hasOwn(guardStats,name)){
+      Object.assign(profile,guardStats[name]);
+      item.summary=true;
+    }
+    if(Object.hasOwn(officers,name)){
+      const [printed,lead,indices]=officers[name];
+      item.text=lead+"\n\n"+indices.map(i=>orders[i][0]).join("\n");
+      item.origin={book:"Imperial Guard",printed};
+      item.summary=true;
+    }else if(Object.hasOwn(guardSummaries,name)){
+      const [printed,body]=guardSummaries[name];
+      if(profile)profile[item.type==="Weapons"?"Notes":"Description"]=body;
+      else item.text=body;
+      item.origin={book:"Imperial Guard",printed};
+      item.summary=true;
+    }
+  }
   // Imperial Armour Vol. 1, August 2009 update, command vehicles.
   const tanks={
     "Command Crew":"The command crew has Ballistic Skill 4. The vehicle profile already includes this change.",
@@ -74,7 +222,9 @@ const References = (() => {
   function prepare(db,game){
     for(const [name,pageOrText,body] of reminders[game]||[]){
       const order=!!body,reserve=game==="hh"&&/^(?:Deep Strike Assault|Flanking Assault|Reserve Reactions)$/.test(name);
-      const corePage=game==="fifth"&&({"Outflank":94,"Psychic Shooting Attack":50})[name];
+      const corePage=game==="fifth"&&({"Leadership Test":8,"Invulnerable Save":20,"Armour Penetration":60,"Morale Test":43,
+        "Regrouping":46,"Outflank":94,"Psychic Shooting Attack":50,"Going to Ground":24,
+        "Instant Death":26,"Perils of the Warp":50,"Ordnance Barrage":58,"Night Fighting":95})[name];
       db.rules["guide-"+key(name)]={
         name,text:body||pageOrText,summary:true,order,
         source:order?"Imperial Guard":reserve?"Age of Darkness · Reserve actions":game==="hh"?"Age of Darkness · Weapon types":"Warhammer 40,000 5e",
@@ -83,6 +233,10 @@ const References = (() => {
       };
     }
     if(game!=="fifth")return;
+    db.rules["guide-heavy-weapons-teams"]={
+      name:"Heavy Weapons Teams",source:"Imperial Guard",summary:true,origin:{book:"Imperial Guard",printed:29},
+      text:"Each two-man team is a single model for play. When it embarks, count two places against the vehicle’s transport capacity."
+    };
     const profiles=Object.values(db.profiles), rules=Object.values(db.rules);
     // Some Guard entries point to another codex whose full entry already
     // exists. Resolve only those specific redirects, including plural forms.
@@ -94,6 +248,10 @@ const References = (() => {
     function fix(item,fields,k){
       const text=fields[k],origin=citation(text);
       if(!origin)return;
+      // These supplement upgrades cite an older Guard book. Page 36 in the
+      // fifth-edition codex covers Platoon Command Squads, not these items.
+      if(origin.book==="Imperial Guard"&&origin.printed===36&&
+        ["Mine Sweeper","Rough Terrain Modification","Track Guards","Improved Comms"].includes(item.name))return;
       item.origin=origin;
       if(Object.hasOwn(corrections,item.name)&&(origin.book==="Imperial Guard"||stub(text))){
         fields[k]=corrections[item.name];item.summary=true;
@@ -108,8 +266,12 @@ const References = (() => {
         item.source="Imperial Armour I · 2009 update";
       }
       fix(item,item,"text");
+      prepareGuard(item);
     }
-    for(const item of profiles)for(const k of ["Description","Notes","Ability"])fix(item,item.stats,k);
+    for(const item of profiles){
+      for(const k of ["Description","Notes","Ability"])fix(item,item.stats,k);
+      prepareGuard(item);
+    }
   }
 
   const aliases={
@@ -120,6 +282,9 @@ const References = (() => {
         "pyromanric desolation":"pyromantic desolation","santic":"sanctic"},
     fifth:{"one shot":"one shot only","scout":"scouts","infiltrators":"infiltrate","turbo boost":"turbo boosters",
         "frfsrf":"first rank fire second rank fire","fnp":"feel no pain","atsknf":"and they shall know no fear",
+        "heavy weapons team":"heavy weapons teams","heavy weapon team":"heavy weapons teams","melta bombs":"melta bomb",
+        "morale check":"morale test","morale checks":"morale test","morale tests":"morale test","leadership tests":"leadership test",
+        "invulnerable saves":"invulnerable save","regroup test":"regrouping",
         "order":"orders","twinlinked":"twin linked","ignore cover":"ignores cover","look out arrrgh":"look out arghh",
         "poison":"poisoned","one use only":"one shot only","orgnance":"ordnance"},
     tow:{"magic missile":"magic missiles","magic vortex":"magical vortex","armourbane":"armour bane",
@@ -218,6 +383,9 @@ const References = (() => {
         let rank=kind==="section"?1:kind==="profile"?2:6;
         if(e.term===term)rank+=1;
         if(kind!=="section"){
+          // "Command Squad" and "Behind Enemy Lines" otherwise open Marine
+          // and Wolf Scout rules while reading Guard orders and operations.
+          if(game==="fifth"&&source==="Imperial Guard"&&!core&&s!==source&&s!==ctx.owner?.origin?.book)continue;
           if(core)rank+=6;
           if(game==="hh"&&term.startsWith("legiones astartes ")&&/^LA - /.test(s))rank+=12;
           if(s&&s===force)rank+=7;
@@ -250,6 +418,9 @@ const References = (() => {
       for(let i=0;i<tokens.length;i++){
         const t=tokens[i],limit=starts.get(t.word);
         if(!limit)continue;
+        if(game==="fifth"&&prose&&ctx.owner?.source==="Imperial Guard"&&
+          ((t.word==="fleet"&&/officer of the\s+$/i.test(value.slice(0,t.start)))||
+           (t.word==="ordnance"&&/master of\s+$/i.test(value.slice(0,t.start)))))continue;
         let best,term="";
         for(let j=i;j<Math.min(i+limit,tokens.length);j++){
           const w=tokens[j];
@@ -305,6 +476,8 @@ const References = (() => {
         if(name==="orders")targets.push(...orders.slice(1).map(o=>o[0]));
         else targets.push("Orders");
       }
+      if(game==="fifth"&&item.source==="Imperial Guard"&&Object.hasOwn(guardTopics,item.name))
+        targets.push(...guardTopics[item.name]);
       if(game==="tow"&&["detachment","regimental unit"].includes(name)){
         targets.push("Creating a Detachment","Creating a Regimental Unit","Detachment Special Rules",
           "Regimental Deployment","Regimental Leadership","Regimental Psychology");

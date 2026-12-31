@@ -18,6 +18,18 @@ module.exports=async function checkLinks(page){
   };
   const close=async()=>{await click('#definition [data-action="close-rule"]');assert(!await popup.isVisible());};
   const initial=await page.locator(".budget b").textContent();
+  await search("Supreme Commander");
+  await term(sheet,"For the Honour of Cadia");
+  await title("For the Honour of Cadia!");
+  await term(popup,"Fearless");
+  await title("Fearless");
+  await close();
+  await search("Orders");
+  await term(sheet,"Vox-caster");
+  await title("Vox-caster");
+  await term(popup,"Leadership test");
+  await title("Leadership Test");
+  await close();
   await search("Catachan Devils");
   await term(sheet,"Move Through Cover");
   await title("Move Through Cover");

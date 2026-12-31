@@ -16,7 +16,7 @@ const tools = (action,symbol,label,extra="")=>`<button data-action="${action}" t
 const isMobile = () => matchMedia("(max-width: 900px)").matches;
 let store = {lists:[],current:{}}, db, game, army, faction, active, preview, editor, lookup, index, loadId=0;
 let tab = "roster", filter = "", hits = [], hit = 0, undo = [], redo = [], base = new Map(), evaluated;
-let squadPath="";
+let squadPath="", checks;
 let closed = new Set(), expanded = new Set(), openRules = new Set(), toastTimer;
 try { const saved = JSON.parse(localStorage.getItem(storageKey)); if (saved?.lists) store=saved; } catch {}
 function notice(text) {
@@ -36,7 +36,7 @@ function roster(name,side,fid,limit) {
 }
 const getFaction = id => db.factions.find(f=>f.id===id);
 const getUnit = key => army.units.find(u=>u.key===key);
-function unit(fid,id) {return {key:uid(),faction:fid,id,choices:{},extras:[]};}
+function unit(fid,id) {return {key:uid(),faction:fid,id,choices:{},extras:[],loadoutVersion:2};}
 function example() {
   if(game==="fifth"){
     const force=db.factions.find(f=>f.name==="Space Marines");
@@ -116,6 +116,7 @@ function refreshDescriptions() {
 }
 function openRoster(r) {
   army=r;
+  for(const u of army.units)Army.upgrade(db,u);
   faction=r.forces[0]; undo=[];redo=[];
   clearSelection();
   const first=r.units[1]||r.units[0];
@@ -202,12 +203,14 @@ function art(n,fid){
 }
 function evaluateRoster(){
   evaluated = new Map(army.units.map(u=>[u.key,Army.evaluate(db,u,army.side)]));
-  if(game!=="fifth")return;
-  const hasChenkov=[...evaluated.values()].some(r=>r.chosen.some(c=>c.n.name==="Commander Chenkov"));
-  for(const r of evaluated.values())if(r.squads){
-    r.hasChenkov=hasChenkov;
-    if(!hasChenkov && r.chosen.some(c=>c.n.name==="Send in the Next Wave"))
-      r.warnings.push("Send in the Next Wave requires Commander Chenkov in the army.");
+  checks=Validation.check(db,army,evaluated);
+  if(checks){
+    for(const u of army.units){
+      const r=evaluated.get(u.key);
+      if(getFaction(u.faction).name!=="Imperial Guard")continue;
+      r.hasChenkov=checks.hasChenkov;
+      r.warnings=checks.issues.filter(x=>x.key===u.key).map(x=>x.message);
+    }
   }
 }
 function render(){
@@ -267,6 +270,14 @@ function showFilter(){
   box.innerHTML=`<select aria-label="Unit role" id="role"><option value="">All roles</option>${roles.map(s=>`<option${attr(filter===s)}>${esc(s)}</option>`).join("")}</select>${tools("clear-filter","close","Reset filters")}`;
 }
 function renderArmy(){
+  const status=$("#checks");
+  status.hidden=!checks;
+  if(checks){
+    const count=checks.issues.length;
+    status.classList.toggle("review",!!count);
+    status.innerHTML=icon(count?"warning":"check")+"Army checks"+
+      `<span>${count?count+" to review":"No issues found"}</span>`+icon("next");
+  }
   const num=army.units.length;
   $("#unit-count").textContent=num+(num===1?" unit":" units");
   $("#army").innerHTML=army.forces.map((fid,i)=>{
@@ -286,7 +297,86 @@ function renderArmy(){
   }).join("");
 }
 
+function showChecks(){
+  const slots=checks.slots.map(({role,count,min,max})=>{
+    const low=count<min, over=count>max;
+    const bars=Array.from({length:max},(_,i)=>`<i class="${i<count?"taken":i<min?"required":""}"></i>`).join("");
+    return `<button type="button" class="slot${low||over?" flagged":""}" data-action="slot" data-slot="${role}">
+      <strong>${role}</strong><span class="pips" aria-hidden="true">${bars}</span><span>${count} / ${max}</span>${icon("next")}
+    </button>`;
+  }).join("");
+  const rows=checks.issues.map((issue,i)=>{
+    const u=getUnit(issue.key);
+    const title=u?db.nodes[u.id].name+" · Unit "+(army.units.indexOf(u)+1):"";
+    const body=`<span>${title?`<small>${esc(title)}</small>`:""}${esc(issue.message)}</span>`;
+    return u||issue.role||issue.kind==="budget"?
+      `<button type="button" class="menu-btn issue" data-action="issue" data-index="${i}">${body}${icon("next")}</button>`:
+      `<div class="issue">${body}</div>`;
+  }).join("");
+  dialog("Army checks",`<p class="eyebrow">Imperial Guard · 5th Edition</p>
+    ${slots?`<p>Standard force organisation · 1–2 HQ and 2–6 Troops. A platoon fills one Troops slot.</p>
+    <div class="chart">${slots}</div>`:""}
+    <div class="review-title">${icon(rows?"warning":"check")}${rows?"Review these selections":"No issues found"}</div>
+    ${rows}<p class="check-footer">Checks cover points, composition and selected Guard restrictions. Confirm mission rules and special exceptions with your opponent.</p>`);
+}
+function goToCheck(issue){
+  modal.close();
+  if(issue.kind==="budget"){settings("settings");return;}
+  let u=getUnit(issue.key);
+  if(issue.role){
+    const slot=checks.slots.find(s=>s.role===issue.role);
+    if(slot.count>slot.max)u=army.units.findLast(x=>x.faction===army.forces[0]&&db.nodes[x.id].role===slot.role);
+    if(!u){
+      faction=army.forces[0];resetCatalogue();filter=issue.role;showFilter();setPanel("catalogue");render();
+      return;
+    }
+  }
+  if(!u)return;
+  selectUnit(u,true);
+  if(issue.path){squadPath=issue.path;expanded.add(squadPath);}
+  render();
+  const card=$("#army .selected");
+  const row=[...card.querySelectorAll("[data-squad-row]")].find(x=>x.dataset.squadRow===issue.path);
+  (row||card).scrollIntoView({block:"start"});
+}
+
+function loadout(chosen){
+  const parts=new Map();
+  for(const {n,copies,depth} of chosen){
+    if(!depth||n.kind==="group"||!n.cost&&!/^(Mortar|Flamer|Grenade Launcher|Sniper Rifle)$/.test(n.name))continue;
+    if(/ with (special|heavy) weapon$/.test(n.name))continue;
+    const label=n.name.replace(/ \((whole squad|dedicated transport)\)$/,"");
+    parts.set(label,(parts.get(label)||0)+copies);
+  }
+  return [...parts].map(([name,n])=>(n>1?n+" × ":"")+name).join(", ");
+}
 function renderEditor(u,r) {
+  function renderCopies(c,step,depth,copies){
+    const squads=r.squads && !depth;
+    const rows=Army.instances(c).map(part=>{
+      const {path,index}=part,open=expanded.has(path);
+      const s=squads&&r.squads.find(s=>s.path===path);
+      const label=s?s.label:c.n.name+" "+(index+1);
+      const details=s?s.report.chosen:r.chosen.filter(o=>o.path.startsWith(path+"/"));
+      const kit=loadout(details);
+      const data=`data-squad="${esc(path)}"`;
+      return `<div class="individual${s&&squadPath===path?" current":""}" data-squad-row="${esc(path)}" data-path="${esc(path)}">
+        <div class="opt-row">
+          <button data-action="expand" aria-expanded="${open}">${icon(open?"up":"down")}
+            <span class="opt-name">${esc(label)}
+              ${s?`<small>${s.report.models} models · ${fmt(s.report.cost)} pts</small>`:""}
+              ${kit?`<small class="kit">${esc(kit)}</small>`:""}
+            </span></button>
+          ${s?tools("squad","eye","View "+label+" profile",data)+tools("squad-menu","dots",label+" actions",data):""}
+        </div>
+        ${open?`<div class="children">${children(c.n,path,depth+1,copies)}</div>`:""}
+      </div>`;
+    }).join("");
+    return `<div class="option copies">
+      <div class="opt-row" data-path="${esc(c.path)}">
+        <span class="opt-name">${esc(c.n.name)}<small>${Army.low(c.n)}–${Army.high(c.n)}${squads?" squads":""}</small></span>${step}
+      </div>${rows}</div>`;
+  }
   function children(parent,path,depth,copies) {
     if(depth>20 || !parent.children)return "";
     const opts=Army.options(db,parent,path,u.choices);
@@ -302,20 +392,26 @@ function renderEditor(u,r) {
       const conscripts=r.squads && n.name==="Conscripts";
       const needsOfficer=r.squads && n.name==="Send in the Next Wave" && !r.hasChenkov;
       let price=unitCost?`<small>${unitCost>0?"+":""}${fmt(unitCost)} pts${n.perModel?" ("+n.cost+"/model)":copies>1?" ("+Army.price(n,r.chosen)+" each)":""}</small>`:"";
-      if(squad)price=`<small>${squad.report.models} models · ${fmt(squad.report.cost)} pts${qty>1?" per squad":""}</small>`;
+      if(squad)price=`<small>${squad.report.models} models · ${fmt(squad.report.cost)} pts</small>`;
       else if(conscripts)price='<small>20–50 models · from 80 pts</small>';
       else if(r.squads && n.name==="Conscript")price=`<small>${min}–${max} models · ${n.cost} pts each</small>`;
       if(needsOfficer)price+='<small>Requires Commander Chenkov</small>';
-      const atMax=qty>=max || (group && !single && total>=Army.high(parent));
+      if(c.weight>1)price+="<small>Replaces two models</small>";
+      const regular=opts.find(o=>o.regular && o!==c);
+      const full=group && !single && total+c.weight>Army.high(parent)+(regular?.qty||0);
+      const atMax=qty>=max || full;
       const step=`<div class="step">${tools("minus","minus","Remove one "+n.name,attr(qty<=min,"disabled"))}<input type="number" aria-label="${esc(n.name)} quantity" min="${min}" max="${max}" value="${qty}" data-qty>${tools("plus","plus","Add one "+n.name,attr(atMax,"disabled"))}</div>`;
-      const label=`<span class="opt-name">${esc(n.name)}${isGroup?`<small>${esc(selected.map(x=>(x.qty>1?x.qty+" × ":"")+x.n.name).join(", ")|| (min?"Choose "+min:"Optional"))}</small>`:price}</span>`;
+      if(Army.separate(db,r.root,c) && (!depth&&r.squads || qty>1))return renderCopies(c,step,depth,copies);
+      const places=isGroup&&min===max&&min>1?selected.reduce((s,x)=>s+x.qty*x.weight,0)+" / "+max+" · ":"";
+      const label=`<span class="opt-name">${esc(squad?.label||n.name)}${isGroup?`<small>${places}${esc(selected.map(x=>(x.qty>1?x.qty+" × ":"")+x.n.name).join(", ")|| (min?"Choose "+min:"Optional"))}</small>`:price}</span>`;
       const canToggle=!isGroup&&!fixed&&(single||max<=1);
       return `<div class="option ${isGroup?"nested":""}" data-path="${esc(c.path)}">
         <div class="opt-row">
-          ${canToggle?`<button data-action="toggle" class="pick" role="${single?"radio":"checkbox"}" aria-checked="${!!qty}"${attr(needsOfficer&&!qty,"disabled")}><i>${qty?icon("check"):""}</i>${label}</button>`:
+          ${canToggle?`<button data-action="toggle" class="pick" role="${single?"radio":"checkbox"}" aria-checked="${!!qty}"${attr((needsOfficer||full)&&!qty,"disabled")}><i>${qty?icon("check"):""}</i>${label}</button>`:
               nested?`<button data-action="expand">${icon(open?"up":"down")}${label}</button>`:label}
           ${canToggle&&nested?tools("expand",open?"up":"down","Configure "+n.name):""}
           ${squad?tools("squad","eye","View "+n.name+" profile",`data-squad="${esc(c.path)}"`):""}
+          ${squad?tools("squad-menu","dots",squad.label+" actions",`data-squad="${esc(c.path)}"`):""}
           ${isGroup||canToggle?"":fixed?`<small>${qty>1?qty+"×":"Included"}</small>`:step}
         </div>
         ${open&&nested?`<div class="children">${children(n,c.path,depth+1,copies*qty)}</div>`:""}
@@ -450,12 +546,13 @@ function referenceLinks(item,fid) {
   return `<button class="book-link" data-find="${esc(item.name)}" data-fid="${esc(fid)}">${icon("book")}Find in books</button>`;
 }
 function platoonOverview(r,fid){
-  const rows=r.squads.map(({path,qty,report})=>{
-    const name=report.root.name;
+  const rows=r.squads.map(({path,label,report})=>{
+    const kit=loadout(report.chosen);
     return `<section class="squad-card">
-      <button data-action="squad" data-squad="${esc(path)}" aria-label="Inspect ${esc(name)}">
-        <span>${qty>1?qty+" × ":""}${esc(name)}
-        <small>${report.models} models${qty>1?" each":""} · ${fmt(qty*report.cost)} pts${qty>1?" total":""}</small></span>
+      <button data-action="squad" data-squad="${esc(path)}" aria-label="Inspect ${esc(label)}">
+        <span>${esc(label)}
+        <small>${report.models} models · ${fmt(report.cost)} pts</small>
+        ${kit?`<small>${esc(kit)}</small>`:""}</span>
         ${icon("next")}</button>
       ${statTables(report.profiles.filter(isStat),fid)}
     </section>`;
@@ -472,9 +569,9 @@ function unitSheet(r,fid,part=null) {
     if(selected)return `<button class="back" data-action="platoon">${icon("back")}Back to ${esc(n.name)}</button>`+
       unitSheet(selected.report,fid,selected);
   }
-  const role=part?"Platoon squad":n.role;
+  const role=part?part.label===n.name?"Platoon squad":n.name:n.role;
   const head=`<div class="sheet-heading">${art(n,fid)}<div class="eyebrow">${icon(roleIcon(role))}${esc(role)}</div>
-    <h2>${esc(n.name)}</h2><div class="meta">${r.squads?"Platoon total · ":""}${points(r.cost)}${r.models?" &nbsp;·&nbsp; "+r.models+" model"+(r.models===1?"":"s"):""}${part?.qty>1?" per squad":""}</div></div>
+    <h2>${esc(part?.label||n.name)}</h2><div class="meta">${r.squads?"Platoon total · ":""}${points(r.cost)}${r.models?" &nbsp;·&nbsp; "+r.models+" model"+(r.models===1?"":"s"):""}</div></div>
     ${preview&&!lookup&&!part?`<button class="add-sheet" data-action="add" data-id="${preview}">${icon("plus")}Add to roster</button>`:""}`;
   if(r.squads)return head+Books.codex(n,fid)+platoonOverview(r,fid)+cite(n.source);
   const stats=r.profiles.filter(isStat);
@@ -489,7 +586,7 @@ function unitSheet(r,fid,part=null) {
   const items=equipment.map(p=>disclosure(p.name,description(p,fid)+referenceLinks(p,fid),"gear",p.type==="Wargear Item"?0:p.count)).join("")+
     [...plain].map(([s,count])=>`<div class="plain">${count>1?count+"× ":""}${linked(s,n,fid,"gear")}</div>`).join("")+
     (!preview&&!lookup&&!part?additions.map(e=>`<div class="plain">${e.qty}× ${esc(e.name)} · ${points(e.qty*e.cost)}</div>`).join(""):"");
-  return head+`${part?.qty>1?`<p class="squad-help">Showing one of ${part.qty} squads with the same equipment.</p>`:""}
+  return head+`
     ${part && n.name==="Conscripts"?'<p class="squad-help">20–50 Conscripts · 4 pts each</p>':""}
     <div class="sheet-links">${Books.codex(n,fid)}${items?`<button class="book-link" data-action="gear">${icon("swords")}${game==="tow"?"Equipment":"Wargear"}</button>`:""}</div>
     ${stats.length?statTables(stats,fid):""}
@@ -629,8 +726,11 @@ function exportText(){
     for(const u of army.units.filter(u=>u.faction===fid)){
       const r=evaluated.get(u.key);
       text+="\n"+r.root.name+" ["+r.root.role+"] · "+r.cost+" pts\n";
-      for(const {n,copies,depth,equipped} of r.chosen.filter(c=>c.depth && c.n.kind!=="group" && c.equipped!==0))
-        text+="  ".repeat(depth)+(equipped??copies)+" × "+n.name+"\n";
+      for(const {n,copies,depth,equipped,path,index,total} of r.chosen.filter(c=>c.depth && c.n.kind!=="group" && c.equipped!==0)){
+        const squad=r.squads?.find(s=>s.path===path);
+        if(squad)text+="  "+squad.label+(u.squadNames?.[path]?" ["+n.name+"]":"")+" · "+squad.report.cost+" pts\n";
+        else text+="  ".repeat(depth)+(equipped??copies)+" × "+n.name+(total>1?" "+(index+1):"")+"\n";
+      }
       for(const x of u.extras)text+="  "+x.qty+" × "+x.name+" ("+x.cost+" pts each)\n";
       for(const warning of r.warnings)text+="  ! "+warning+"\n";
     }
@@ -658,9 +758,17 @@ async function importFile(file){
     for(const item of raw.units) {
       if(!raw.forces.includes(item.faction)||!getFaction(item.faction).units.includes(item.id))throw Error();
       const u=unit(item.faction,item.id);
+      if(item.loadoutVersion!==2)delete u.loadoutVersion;
       for(const [path,q] of Object.entries(item.choices)){
-        if(!path.startsWith("/") || !Number.isInteger(q) || !path.slice(1).split("/").every(id=>Object.hasOwn(db.nodes,id)))throw Error();
+        if(!Number.isInteger(q)||!Army.validPath(db,u,path))throw Error();
         u.choices[path]=q;
+      }
+      if(item.squadNames){
+        u.squadNames={};
+        for(const [path,label] of Object.entries(item.squadNames)){
+          if(!Army.validPath(db,u,path,true)||typeof label!=="string")throw Error();
+          u.squadNames[path]=label.replace(/\s+/g," ").trim().slice(0,40);
+        }
       }
       u.extras=item.extras.map(e=>({name:String(e.name).slice(0,100),qty:Army.number(e.qty,1,999),cost:Army.number(e.cost,-99999,99999)}));
       copy.units.push(u);
@@ -682,19 +790,23 @@ function selectUnit(u,editing) {
 function editQty(el,delta) {
   const path=el.closest("[data-path]").dataset.path;
   const u=getUnit(editor), p=path.slice(0,path.lastIndexOf("/"));
-  const n=db.nodes[p.split("/").pop()||u.id];
-  const qty=Army.options(db,n,p,u.choices).find(c=>c.path===path).qty;
+  const n=db.nodes[Army.nodeId(p)||u.id];
+  const option=Army.options(db,n,p,u.choices).find(c=>c.path===path);
+  const qty=option.qty;
   const value=delta==="toggle"?Number(!qty):delta?qty+delta:el.value;
   lookup=null;
   const platoon=evaluated.get(u.key).squads;
   change(()=>{
     Army.setQty(db,u,path,value);
+    const count=u.choices[path]??qty;
+    const added=Army.instancePath(path,count-1);
+    if(count>qty && option.n.children?.length && (platoon || Army.separate(db,db.nodes[u.id],option)))
+      expanded.add(Army.separate(db,db.nodes[u.id],option)?added:path);
     if(platoon){
-      const id=path.split("/")[1];
-      const next=path==="/"+id&&!+value?"":"/"+id;
+      const top="/"+path.split("/")[1];
+      const next=path===top?(count>qty?added:""):top;
       if(squadPath!==next){openRules.clear();$("#sheet").scrollTop=0;}
       squadPath=next;
-      if(next && db.nodes[id].name==="Conscripts")expanded.add(next);
     }
   });
 }
@@ -702,6 +814,39 @@ function handle(action,b) {
   const u=getUnit(b.closest("[data-key]")?.dataset.key || active);
   switch(action) {
     case "cancel":modal.close();break;
+    case "checks":showChecks();break;
+    case "issue":goToCheck(checks.issues[+b.dataset.index]);break;
+    case "slot":goToCheck({role:b.dataset.slot});break;
+    case "squad-menu":case "rename-squad":case "copy-squad":case "remove-squad":{
+      const path=b.dataset.squad;
+      const s=evaluated.get(u.key).squads.find(x=>x.path===path);
+      const n=s.report.root;
+      if(action==="squad-menu"){
+        const data=`data-squad="${esc(path)}"`;
+        dialog(s.label,menuButton("rename-squad","edit","Rename squad",data)+
+          (s.total<Army.high(n)?menuButton("copy-squad","copy","Duplicate squad",data):"")+
+          (s.total>Army.low(n)?menuButton("remove-squad","trash","Remove squad",data):""));
+      }else if(action==="rename-squad"){
+        dialog("Rename squad",`<label>Squad name<input name="label" maxlength="40" placeholder="${esc(n.name)}" value="${esc(u.squadNames?.[path]||"")}"></label>
+          <p>Leave blank to restore the default name.</p>`,"Save name",data=>{
+            modal.close();change(()=>{
+              u.squadNames??={};
+              if(data.label.trim())u.squadNames[path]=data.label.trim();
+              else delete u.squadNames[path];
+              squadPath=path;lookup=null;
+            });
+          });
+          $('#modal input').focus();
+      }else{
+        modal.close();change(()=>{
+          squadPath=Army.editSquad(db,u,s,action==="copy-squad")||"";
+          lookup=null;openRules.clear();
+          if(squadPath)expanded.add(squadPath);
+        });
+        if(squadPath)$$("[data-squad-row]").find(x=>x.dataset.squadRow===squadPath)?.scrollIntoView({block:"start"});
+      }
+      break;
+    }
     case "new":case "settings":case "allies":settings(action);break;
     case "remove-ally":
       dialog("Remove ally?","<p>The allied detachment and its units will leave this roster.</p>","Remove",()=>{

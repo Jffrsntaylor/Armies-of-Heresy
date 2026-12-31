@@ -8,19 +8,40 @@ const Army = (() => {
   const number = (n,min,max) => Math.max(min, Math.min(max, Math.trunc(Number(n) || 0)));
   const fold = s => String(s || "").normalize("NFKD").replace(/[\u0300-\u036f’']/g, "").toLowerCase().replace(/[^a-z0-9]+/g," ").trim();
 
-  function options(db, parent, path, choices) {
+  const platoon=(db,root)=>db.edition==="fifth" && root.role && / Platoon$/.test(root.name);
+  const guard=(db,root)=>db.edition==="fifth" && /^C:IG\b/.test(root.source);
+  const weaponGroup=p=>/^(Heavy weapons \(one per team\)|Three Guardsmen must take one of)$/.test(p.name) && low(p)===3;
+  const nodeId=path=>path.split("/").pop().split("~")[0];
+  const instancePath=(path,index)=>index?path+"~"+index:path;
+  function separate(db,root,c) {
+    return high(c.n)>1 && ((platoon(db,root) && c.path.lastIndexOf("/")===0) ||
+      (guard(db,root) && c.n.kind==="model" && c.n.children?.length &&
+        (/ with (special|heavy) weapon$/.test(c.n.name) || c.n.profiles?.some(i=>/Vehicle$/.test(db.profiles[i].type)))));
+  }
+  function instances(c){
+    return Array.from({length:c.qty},(_,index)=>({...c,path:instancePath(c.path,index),index,total:c.qty,qty:1}));
+  }
+  function options(db, parent, path, choices, legacy=false) {
+    const triple=db.edition==="fifth" && weaponGroup(parent) && !legacy;
+    const ranks=db.edition==="fifth" && /^(Veterans|Guardsmen)$/.test(parent.name);
     const list = (parent.children || []).map(id => {
-      const n = db.nodes[id];
-      return {id, n, path: path + "/" + id, qty: n.kind === "group" ? 1 : (n.default ?? low(n))};
+      const n = triple ? {...db.nodes[id],max:3} : db.nodes[id];
+      const weight=ranks && /^(Veteran|Heavy) Weapons Team$/.test(n.name)?2:1;
+      const regular=ranks && /^(Veteran|Guardsman)$/.test(n.name);
+      return {id,n,weight,regular,path:path+"/"+id,qty:n.kind==="group"?1:(n.default??low(n))};
     });
     if (parent.kind === "group") {
-      let need = low(parent) - list.reduce((s,c)=>s+(c.n.kind==="group"?0:c.qty),0);
+      if(!legacy && db.edition==="fifth" && parent.name==="Leman Russ tanks"){
+        const tank=list.find(c=>c.n.name==="Leman Russ Battle Tank");
+        if(tank)tank.qty=1;
+      }
+      let need = low(parent) - list.reduce((s,c)=>s+(c.n.kind==="group"?0:c.qty*c.weight),0);
       for (const c of list) {
         if (need <= 0) break;
         if (c.n.kind === "group") continue;
-        const extra = Math.min(need, Math.max(0,high(c.n)-c.qty));
+        const extra = Math.min(Math.floor(need/c.weight), Math.max(0,high(c.n)-c.qty));
         c.qty += extra;
-        need -= extra;
+        need -= extra*c.weight;
       }
     }
     for (const c of list) {
@@ -34,11 +55,102 @@ const Army = (() => {
     if(depth>20)return 0;
     return list.reduce((sum,c)=>sum+(c.n.kind==="group"
       ?countOptions(db,options(db,c.n,c.path,choices),choices,depth+1)
-      :c.qty),0);
+      :c.qty*c.weight),0);
+  }
+
+  // Older rosters stored one set of choices for every copy. Materialise the
+  // old defaults first, then fan out the selected subtrees exactly once.
+  function upgrade(db,unit){
+    const root=db.nodes[unit.id];
+    if(db.edition!=="fifth" || unit.loadoutVersion===2 || !(platoon(db,root)||guard(db,root)||
+        root.children?.some(i=>weaponGroup(db.nodes[i])||db.nodes[i].name==="Leman Russ tanks")))return;
+    const original=unit.choices;
+    unit.choices={...original};
+    function visit(parent,path,dest,depth){
+      if(!parent.children||depth>24)return;
+      const pin=weaponGroup(parent)||parent.name==="Leman Russ tanks";
+      for(const c of options(db,parent,path,original,true)){
+        const to=dest+"/"+c.id;
+        if(pin || Object.hasOwn(original,c.path))unit.choices[to]=c.qty;
+        if(!c.qty)continue;
+        const count=separate(db,root,c)?c.qty:1;
+        for(let i=0;i<count;i++)visit(c.n,c.path,instancePath(to,i),depth+1);
+      }
+    }
+    visit(root,"","",0);
+    unit.loadoutVersion=2;
+  }
+
+  function validPath(db,unit,path,label=false){
+    if(!path.startsWith("/"))return false;
+    const root=db.nodes[unit.id], parts=path.slice(1).split("/");
+    let n=root,p="";
+    for(const [i,part] of parts.entries()){
+      const id=nodeId(part);
+      if(!n.children?.includes(id))return false;
+      n=db.nodes[id];
+      const indexed=part!==id;
+      if(indexed && (!/^~[1-9]\d*$/.test(part.slice(id.length)) || +part.split("~")[1]>=high(n) ||
+         !separate(db,root,{n,path:p+"/"+id}) || (i===parts.length-1&&!label)))return false;
+      p+="/"+part;
+    }
+    return !label || (parts.length===1 && platoon(db,root));
+  }
+
+  // Match a complete path component so changing squad 1 never touches 10.
+  function replaceInstance(unit,to,from){
+    for(const map of [unit.choices,unit.squadNames]){
+      if(!map)continue;
+      const within=(key,path)=>key.startsWith(path+"/") || (map===unit.squadNames&&key===path);
+      for(const key of Object.keys(map))if(within(key,to))delete map[key];
+      if(from)for(const key of Object.keys(map))if(within(key,from))map[to+key.slice(from.length)]=map[key];
+    }
+  }
+  function editSquad(db,unit,part,duplicate){
+    const path="/"+nodeId(part.path),n=db.nodes[nodeId(path)];
+    if(duplicate){
+      if(part.total>=high(n))return;
+      const to=instancePath(path,part.total);
+      replaceInstance(unit,to,part.path);
+      if(unit.squadNames?.[to])unit.squadNames[to]=(unit.squadNames[to].slice(0,33)+" (copy)");
+      unit.choices[path]=part.total+1;
+      return to;
+    }
+    if(part.total<=low(n))return;
+    for(let i=part.index;i<part.total-1;i++)replaceInstance(unit,instancePath(path,i),instancePath(path,i+1));
+    setQty(db,unit,path,part.total-1);
+    return "";
   }
 
   function price(n,chosen) {
     return n.without && !chosen.some(c=>c.n.name===n.without[0]) ? n.without[1] : n.cost || 0;
+  }
+
+  // The catalogue charges these upgrades once for the entire squad. Show
+  // the resulting equipment and saves without multiplying the purchase.
+  function guardEquipment(root,chosen,profiles,models){
+    const has=name=>chosen.some(c=>c.n.name===name);
+    const distribute=(name,count=models)=>{
+      const profile=[...profiles.values()].find(p=>p.name===name);
+      if(profile)profile.count=count;
+    };
+    if(has("Krak Grenades (whole squad)"))distribute("Krak Grenades");
+    if(has("Camo Netting (whole squadron)"))distribute("Camo Netting");
+    if(has("Smoke Launchers (whole squadron)"))distribute("Smoke Launchers");
+    const company=root.name==="Company Command Squad";
+    const veteran=root.name==="Veteran Squad";
+    const purchased=name=>chosen.some(c=>c.n.name===name&&c.n.cost);
+    if(company&&purchased("Krak Grenades"))distribute("Krak Grenades");
+    if(company&&purchased("Camo Cloaks") || veteran&&has("Forward Sentries"))distribute("Camo Cloak");
+    if(veteran&&has("Demolitions"))distribute("Melta Bomb");
+    if(company&&purchased("Carapace Armour") || veteran&&has("Grenadiers")){
+      for(const [key,p] of profiles){
+        if(p.name==="Flak Armour")profiles.delete(key);
+        if(p.type==="Unit"&&p.stats.Sv==="5+")p.stats.Sv="4+";
+      }
+      for(const c of chosen)if(c.n.name==="Flak Armour")c.equipped=0;
+      distribute("Carapace Armour");
+    }
   }
 
   // Some 5e catalogues put specialist swaps alongside the entire squad.
@@ -81,6 +193,11 @@ const Army = (() => {
         for(const c of picks)if(/replace both weapons/i.test(c.n.name))remove("Power Weapon",c.copies);
       }
     }
+    if(root.name==="Special Weapons Squad"){
+      const swaps=chosen.filter(c=>c.depth===2 && c.n.kind==="item" && c.n.name!=="Demolition Charge" &&
+        chosen.some(g=>weaponGroup(g.n)&&c.path.startsWith(g.path+"/")));
+      remove("Lasgun",swaps.reduce((s,c)=>s+c.copies,0));
+    }
     if(root.name==="Chaos Terminators"){
       if(models<3||models>10)warnings.add("Choose 3–10 Terminators, including champions.");
       if(heavy>1&&models<10)warnings.add("Two heavy weapons require ten Terminators.");
@@ -102,8 +219,12 @@ const Army = (() => {
       if (n.kind === "model" && !inModel) models += copies;
       if (n.side && side && n.side !== side) warnings.add(n.name + " requires " + n.side + " allegiance.");
       chosen.push({...c,copies,depth});
+      const pask=guard(db,root) && n.children?.some(i=>db.nodes[i].name==="Knight Commander Pask" && choices[path+"/"+i]>0);
       for (const ref of n.profiles || []) {
-        const p = db.profiles[ref];
+        let p = db.profiles[ref];
+        if(pask&&p.type==="Vehicle")p={...p,name:p.name+" · Pask",stats:{...p.stats,BS:"4"}};
+        if(n.name==="Two hot-shot laspistols (twin-linked)"&&p.name==="Hot-shot Laspistol")
+          p={...p,name:n.name,stats:{...p.stats,Type:"Pistol, Twin-linked"}};
         const key = p.name + p.type + JSON.stringify(p.stats);
         if (!profiles.has(key)) profiles.set(key,{...p,stats:{...p.stats},count:0});
         profiles.get(key).count += copies;
@@ -120,11 +241,12 @@ const Army = (() => {
           warnings.add(n.name + " · choose " + low(n) + (high(n) === low(n) ? "" : "–" + high(n)) + " (" + sum + " selected).");
       }
       ancestors.add(id);
-      for (const child of list) walk(child,copies,depth+1,ancestors,inModel || n.kind === "model");
+      for (const child of list) {
+        const parts=separate(db,db.nodes[unit.id],child)?instances(child):[child];
+        for(const part of parts)walk(part,copies,depth+1,ancestors,inModel || n.kind==="model");
+      }
       ancestors.delete(id);
     }
-    // A platoon can contain several identical squads. Keep the original choice
-    // paths but evaluate a single copy for its stat line and equipment counts.
     walk({n:root,id:squad?.id??unit.id,path:squad?.path??"",qty:1},1,0,new Set(),false);
     // Some Heresy vehicles and teams are upgrades with a stat line, without
     // a separate model node. Use profile counts only when no model is given.
@@ -134,9 +256,10 @@ const Army = (() => {
     }
     if(db.edition==="fifth") {
       const transport=chosen.filter(c=>c.n.kind==="model" && c.n.profiles?.some(id=>db.profiles[id].type==="Vehicle")
-        && chosen.some(g=>g.n.kind==="group" && /dedicated transport/i.test(g.n.name) && c.path.startsWith(g.path+"/")));
+        && (/dedicated transport/i.test(c.n.name) || chosen.some(g=>g.n.kind==="group" && /dedicated transport/i.test(g.n.name) && c.path.startsWith(g.path+"/"))));
       if(models>transport.length)models-=transport.length;
       exchanges(root,chosen,profiles,models,warnings);
+      if(guard(db,db.nodes[unit.id]))guardEquipment(root,chosen,profiles,models);
     }
     const selectedIds=new Set();
     for (const c of chosen) {
@@ -154,17 +277,31 @@ const Army = (() => {
     const extra = squad ? 0 : (unit.extras || []).reduce((s,e)=>s + e.qty*e.cost,0);
     const cost = base + perModel*Math.max(1,models) + extra;
     const result={root,chosen,models,cost,profiles:[...profiles.values()],rules:[...rules.values()],warnings:[...warnings]};
-    if(!squad && db.edition==="fifth" && root.role && / Platoon$/.test(root.name)){
-      result.squads=chosen.filter(c=>c.depth===1).map(c=>({
-        path:c.path,qty:c.qty,report:evaluate(db,unit,side,c)
-      }));
+    if(!squad && platoon(db,root)){
+      result.squads=chosen.filter(c=>c.depth===1).map(c=>{
+        const {path,index=0,total=1}=c;
+        const label=unit.squadNames?.[path] || c.n.name+(high(c.n)>1?" "+(index+1):"");
+        return {path,index,total,label,qty:1,report:evaluate(db,unit,side,c)};
+      });
+      result.models=result.squads.reduce((s,c)=>s+c.report.models,0);
+      result.cost=result.squads.reduce((s,c)=>s+c.report.cost,extra+(root.cost||0));
+      // Replacements and profile adjustments belong to their own squad.
+      result.chosen=[chosen[0],...result.squads.flatMap(s=>s.report.chosen.map((c,i)=>
+        i?{...c,depth:c.depth+1}:{...c,depth:1,index:s.index,total:s.total}))];
+      const merged=new Map();
+      for(const {report} of result.squads)for(const p of report.profiles){
+        const key=p.name+p.type+JSON.stringify(p.stats);
+        if(!merged.has(key))merged.set(key,{...p,count:0});
+        merged.get(key).count+=p.count;
+      }
+      result.profiles=[...merged.values()];
     }
     return result;
   }
 
   function setQty(db, unit, path, value) {
     const parentPath = path.slice(0,path.lastIndexOf("/"));
-    const p = db.nodes[parentPath.split("/").pop() || unit.id];
+    const p = db.nodes[nodeId(parentPath) || unit.id];
     const opts = options(db,p,parentPath,unit.choices);
     const c = opts.find(o=>o.path===path);
     if (!c) return;
@@ -173,11 +310,21 @@ const Army = (() => {
       const others = opts.filter(o=>o!==c && o.n.kind!=="group");
       if (high(p) === 1 && qty) {
         for (const o of others) unit.choices[o.path] = 0;
-      } else if (qty>c.qty) {
-        qty = Math.max(c.qty, Math.min(qty, high(p)-others.reduce((s,o)=>s+o.qty,0)));
+      } else {
+        const regular=others.find(o=>o.regular);
+        const used=others.reduce((s,o)=>s+o.qty*o.weight,0);
+        if(qty>c.qty){
+          const room=high(p)-used+(regular?.qty||0);
+          qty=Math.max(c.qty,Math.min(qty,Math.floor(room/c.weight)));
+        }
+        // Selecting a specialist exchanges the appropriate line troops.
+        if(regular && qty!==c.qty)
+          unit.choices[regular.path]=number(high(p)-used+regular.qty-qty*c.weight,low(regular.n),high(regular.n));
       }
       if (high(p)===1 && low(p) && !qty && c.qty) return;
     }
+    if(separate(db,db.nodes[unit.id],c))
+      for(let i=qty;i<c.qty;i++)replaceInstance(unit,instancePath(path,i));
     unit.choices[path] = qty;
   }
 
@@ -219,6 +366,7 @@ const Army = (() => {
       a.x.name.localeCompare(b.x.name)).slice(0,limit).map(r=>r.x);
   }
 
-  return { evaluate, options, countOptions, price, setQty, fold, searchIndex, search, low, high, number };
+  return { evaluate, options, countOptions, price, setQty, fold, searchIndex, search, low, high, number,
+    upgrade, nodeId, separate, instances, instancePath, editSquad, validPath };
 })();
 if (typeof module !== "undefined") module.exports = Army;

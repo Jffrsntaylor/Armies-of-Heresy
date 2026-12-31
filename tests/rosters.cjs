@@ -112,7 +112,7 @@ test("Conscripts retain their own profile, equipment, model limits and cost insi
   const squad=name=>summary().squads.find(x=>x.report.root.name===name);
   const conscripts=()=>squad("Conscripts").report;
   assert.equal(squad("Conscripts"),undefined);
-  assert.equal(squad("Infantry Squad").qty,2);
+  assert.deepEqual(summary().squads.map(s=>s.label),["Platoon Command Squad","Infantry Squad 1","Infantry Squad 2"]);
   assert.equal(squad("Infantry Squad").report.models,10);
   set("Infantry Platoon","Conscripts",1);
   for(const [request,count] of [[20,20],[31,31],[60,50],[2,20]]){
