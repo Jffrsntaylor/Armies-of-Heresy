@@ -111,11 +111,8 @@ const Battle=(()=>{
       return Object.freeze({...entry,label:f.name});
     });
   }
-  function deployment(options){
-    const {roster,forces,saved,first="own",ownBonus=0,enemyBonus=0}=options;
-    if(!side(first)||roster.game!==game||!Array.isArray(forces)||!forces.length||
-       !amount(ownBonus,9999)||!amount(enemyBonus,9999))return null;
-    const list=deployedEntries(roster,forces),baseline=S.create(game,list,first);
+  function baselineFor(list,forces,first){
+    const baseline=S.create(game,list,first);
     for(const [i,u] of list.entries()){
       const f=forces[i];
       // Manual headcounts lack individual wounds. Restore those saves using
@@ -123,6 +120,13 @@ const Battle=(()=>{
       if(f.damage)Object.assign(baseline.units[u.id],structuredClone(f.damage));
       else S.adjust(u,baseline,f.remaining-u.max);
     }
+    return baseline;
+  }
+  function deployment(options){
+    const {roster,forces,saved,first="own",ownBonus=0,enemyBonus=0}=options;
+    if(!side(first)||roster.game!==game||!Array.isArray(forces)||!forces.length||
+       !amount(ownBonus,9999)||!amount(enemyBonus,9999))return null;
+    const list=deployedEntries(roster,forces),baseline=baselineFor(list,forces,first);
     if(saved!=null&&!validProgress(saved,baseline,list))return null;
     return {list,baseline,ownBonus,enemyBonus};
   }
@@ -135,11 +139,11 @@ const Battle=(()=>{
     try{setup=deployment(options);}catch{return false;}
     if(!setup)return false;
     const {list,baseline,ownBonus,enemyBonus}=setup;
-    const {roster,opponent,mission,briefing,forces,saved,boarding,stations}=structuredClone(options);
+    const {roster,opponent,mission,briefing,forces,saved,boarding,stations,morale,enemyRoster,enemyForces}=structuredClone(options);
     const progress=saved||{state:{...structuredClone(baseline),layout:2,score:{own:0,enemy:0},objectives:[],log:[]}};
     if(!saved&&boarding)progress.state.objectives=stations.map(label=>({label,owner:"neutral"}));
-    campaign={onSave,onExit,forces,baseline};
-    enter({roster,opponent,mission,operation:{briefing,ownBonus,enemyBonus,boarding},...progress},list);
+    campaign={onSave,onExit,forces,baseline,enemyRoster,enemyForces};
+    enter({roster,opponent,mission,operation:{briefing,ownBonus,enemyBonus,boarding,morale},...progress},list);
     return true;
   }
   function campaignResult(){
@@ -153,6 +157,17 @@ const Battle=(()=>{
     const {score}=saved.state,{ownBonus,enemyBonus}=saved.operation;
     if(saved.operation.boarding)return `Boarding total · ${score.own} – ${score.enemy} VP`;
     return `Ground total · ${score.own+ownBonus} – ${score.enemy+enemyBonus} VP`;
+  }
+  function currentMorale(){
+    const morale=match.operation?.morale;
+    if(!morale?.bearers?.length)return morale;
+    const carried=morale.bearers.find(b=>units.some(u=>u.id===b.source&&alive(u)));
+    return {...morale,own:carried?.name||""};
+  }
+  function moraleNote(morale,own="You",enemy="Opponent"){
+    if(!morale?.own&&!morale?.enemy)return "";
+    const carriers=[morale.own&&own+" · "+morale.own,morale.enemy&&enemy+" · "+morale.enemy];
+    return carriers.filter(Boolean).join(" / ")+". +1 Leadership for morale, maximum 10.";
   }
   function setup(previous){
     const saved=previous?`<p class="replace-match">Starting a new battle replaces the saved game. ${btn("download","Save its report","share")}</p>`:"";
@@ -292,11 +307,14 @@ const Battle=(()=>{
       free?O.officer(free).name+" can issue a free order now.":
       state.orders.some(o=>o.result==="double6")?"Double 6 ended orders this phase.":"Issue senior orders first.";
     const op=match.operation;
+    const blessing=moraleNote(currentMorale(),"You",match.opponent);
     const brief=op?`<section class="ground-brief">
       <div class="battle-heading">${icon("flag")}${esc(match.mission)}</div>
       <p>${esc(op.briefing)}</p>
+      ${blessing?`<p class="morale-relic">${icon("star")} ${esc(blessing)}</p>`:""}
       ${op.boarding?"":`<div>Bonuses · You +${op.ownBonus} / Opponent +${op.enemyBonus}</div>`}
-      <strong aria-live="polite">${groundScore(match)}</strong></section>`:"";
+      <strong aria-live="polite">${groundScore(match)}</strong>
+      ${btn("morale","Morale check","dice","","morale-action")}</section>`:"";
     $("#command-body").innerHTML=`${brief}<div class="battle-heading">${op?"Tabletop points":"Victory points"}</div>
       <div class="scores">${scores}</div>
       <div class="battle-heading">Objectives ${tiny("objective","Add objective","plus")}</div>
@@ -418,6 +436,7 @@ const Battle=(()=>{
         ${isCurrent?`<div class="field-tools">
           ${!u.vehicle||single||u.max>1?btn("models",hull(u)?"Hull points":"Wounds","minus",id):""}
           ${btn("status","Status","flag",id)}
+          ${campaign&&n?btn("morale","Morale","dice",id):""}
           ${O.officer(u)?btn("orders","Orders","crown",id):""}
           ${btn("profile","Profile","eye",id)}</div>`:""}
       </article>`;
@@ -539,6 +558,112 @@ const Battle=(()=>{
         });
       });
   }
+  // The model with the highest surviving Leadership is a suggestion. A
+  // player can use another value to account for a character or mission rule.
+  function leader(u,counters){
+    let index=0;
+    const lost=new Set(),active=new Set();
+    for(const t of u.tracks){
+      let live=false;
+      for(let i=0;i<t.count;i++)if(S.health(u,counters,index++))live=true;
+      const labels=live?active:lost;
+      labels.add(Army.fold(t.label));
+      labels.add(Army.fold(t.label.split(" · ")[0]));
+    }
+    let best;
+    for(const p of u.report.profiles){
+      const n=Number(p.stats.Ld??p.stats.LD??p.stats.Leadership),name=Army.fold(p.name);
+      if(lost.has(name)&&!active.has(name))continue;
+      if(amount(n,10)&&n>(best?.ld||0))best={ld:n,name:p.name};
+    }
+    return best;
+  }
+  function moraleUnits(team){
+    if(team==="own")return units.filter(u=>alive(u)).map(u=>({label:u.label,best:leader(u,state)}));
+    if(!campaign.opposition){
+      const {enemyRoster,enemyForces}=campaign;
+      if(!enemyRoster||!enemyForces?.length)return [];
+      // Opposing casualty records are entered at the end of the engagement.
+      // Keep their starting values separate from the tracked force.
+      const list=deployedEntries(enemyRoster,enemyForces),base=baselineFor(list,enemyForces);
+      campaign.opposition=list.map(u=>({label:u.label,best:leader(u,base)}));
+    }
+    return campaign.opposition;
+  }
+  function moraleDie(n){
+    const dots=[[],[4],[0,8],[0,4,8],[0,2,6,8],[0,2,4,6,8],[0,2,3,5,6,8]][n];
+    const pips=dots.map(i=>`<circle cx="${8+i%3*10}" cy="${8+Math.floor(i/3)*10}" r="3.2"/>`).join("");
+    return `<svg class="morale-die" viewBox="0 0 36 36" aria-hidden="true">${pips}</svg>`;
+  }
+  function moraleCheck(unit){
+    const die=n=>`<label>Die ${n}<select name="d${n}" required><option value="">–</option>
+      ${[1,2,3,4,5,6].map(x=>`<option>${x}</option>`).join("")}</select></label>`;
+    let list,method="Tabletop";
+    dialog("Morale check",`<section class="morale">
+      <label>Force<select name="team"><option value="own">You · ${esc(player("own"))}</option>
+        <option value="enemy">${esc(player("enemy"))}</option></select></label>
+      <label>Unit<select name="squad"></select></label>
+      <div class="morale-lead"><label>Base Ld<input required min="1" max="10" type="number" inputmode="numeric" name="ld"></label>
+        <div><b id="morale-target"></b><small id="morale-source"></small></div></div>
+      <div id="morale-bonus" class="morale-relic"></div>
+      <label id="morale-enemy" hidden>Enemy relic bearer<select name="bearer">
+        <option value="active">Still fighting</option><option value="lost">Wiped out · no bonus</option></select></label>
+      <div class="morale-roll">${die(1)}${die(2)}<button type="button" class="primary" id="morale-roll">${icon("dice")}Roll 2D6</button></div>
+      <div id="morale-result" aria-live="polite"></div>
+      <small>Adjust Leadership for the situation. Roll at or below the target to pass. Record the result and apply any effects on the table.</small>
+      </section>`,"Record check",()=>{
+        const note=preview();
+        if(!note)return;
+        const outcome=$("#morale-result").textContent;
+        modal.close();mutate(()=>note);notice(outcome);
+      });
+    const form=modal.querySelector("form");
+    const {team,squad,ld,d1,d2}=form.elements;
+    function preview(){
+      const bonus=currentMorale()?.[team.value];
+      const opposing=team.value==="enemy"&&!!bonus;
+      $("#morale-enemy").hidden=!opposing;
+      const relic=opposing&&form.elements.bearer.value==="lost"?"":bonus;
+      const base=+ld.value,valid=ld.validity.valid;
+      const target=Math.min(10,base+Number(!!relic));
+      const a=+d1.value,b=+d2.value,roll=a+b,ready=valid&&a&&b;
+      const result=$("#morale-result");
+      $("#morale-target").textContent=valid?"Target "+target:"Enter Leadership";
+      $("#morale-bonus").textContent=relic?relic+" · +1 Ld"+(base===10?" (capped at 10)":""):"";
+      form.querySelector("[type=submit]").disabled=!ready;
+      const outcome=roll<=target?"Passed":"Failed";
+      result.dataset.outcome=ready?outcome:"";
+      const readout=ready?`${outcome} · ${roll} vs Ld ${target}`:!valid?"Enter a base value from 1 to 10":"Enter two dice or roll here";
+      result.innerHTML=moraleDie(a)+moraleDie(b)+`<strong>${readout}</strong>`;
+      if(!ready)return;
+      const name=list[squad.value]?.label;
+      return ["Morale",player(team.value),name,method+" 2D6 ("+a+" + "+b+") = "+roll,
+        "Base Ld "+base,relic&&relic+" +1","Target "+target,outcome].filter(Boolean).join(" · ");
+    }
+    function choose(){
+      const best=list[squad.value]?.best;
+      ld.value=best?.ld??"";
+      $("#morale-source").textContent=best?(team.value==="own"?"Suggested":"At deployment")+" · "+best.name+" "+best.ld:"Use the tabletop value";
+      d1.value=d2.value="";method="Tabletop";preview();
+    }
+    function roster(){
+      list=moraleUnits(team.value);
+      squad.innerHTML=list.map((u,i)=>`<option value="${i}">${esc(u.label)}</option>`).join("")+'<option value="">Other unit</option>';
+      if(team.value==="own"){
+        const index=units.filter(u=>alive(u)).indexOf(unit||current());
+        if(index!==-1)squad.value=String(index);
+      }
+      choose();
+    }
+    team.onchange=roster;squad.onchange=choose;form.elements.bearer.onchange=preview;
+    ld.oninput=preview;
+    d1.onchange=d2.onchange=()=>{method="Tabletop";preview();};
+    $("#morale-roll").onclick=()=>{
+      d1.value=1+Math.floor(Math.random()*6);d2.value=1+Math.floor(Math.random()*6);
+      method="Rolled";preview();
+    };
+    roster();
+  }
   function reportText(saved,final=false){
     const {state:s,roster,mission,opponent}=saved;
     const players={own:roster.name,enemy:opponent,neutral:"Neutral",contested:"Contested"};
@@ -548,6 +673,8 @@ const Battle=(()=>{
     if(saved.operation){
       const {briefing,ownBonus,enemyBonus}=saved.operation;
       lines.push(briefing,saved.operation.boarding?"Boarding action":`Campaign bonuses · +${ownBonus} / +${enemyBonus}`,groundScore(saved));
+      const note=moraleNote(saved.operation.morale,roster.name,opponent);
+      if(note)lines.push(note);
     }
     lines.push(final?(saved.operation.boarding?"Boarding result":"Ground battle result"):saved.finished?"Battle ended":"In progress","");
     for(const o of s.objectives)lines.push(o.label+" · "+players[o.owner]);
@@ -596,6 +723,7 @@ const Battle=(()=>{
     if(!match)return;
     switch(action){
       case "leave":leave();break;
+      case "morale":if(campaign)moraleCheck(u);break;
       case "finish":report(match,true);break;
       case "report":report(match);break;
       case "undo":history(past,future);break;
@@ -692,5 +820,5 @@ const Battle=(()=>{
     filterBy="All";showUnit(u);reveal();persist();setPanel("reference");
   }
   return {active:()=>!!match,deployed:()=>match?units:null,inspect,handle,forget,setButton,refresh,reopen,sheet,weaponTable,
-    startCampaign,validCampaign,validDamage};
+    startCampaign,validCampaign,validDamage,moraleNote};
 })();

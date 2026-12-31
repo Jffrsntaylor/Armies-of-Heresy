@@ -34,6 +34,32 @@
 .ground-brief .battle-heading{justify-content:start;margin:0 0 6px;padding-bottom:5px;min-height:0}
 .ground-brief p{color:#ece3d2;white-space:pre-line;margin-bottom:8px}
 .ground-brief strong{display:block;font-size:16px;color:var(--gold2);margin-top:4px}
+.morale-action{width:100%;min-height:42px;margin-top:9px;border:1px solid #af8955;color:var(--gold2);background:#070e184f;font-size:15px;font-weight:600}
+.morale-action:hover{background:#c99d5124}
+.in-ground-battle #toast{max-width:95vw;width:max-content;overflow-wrap:anywhere;pointer-events:none}
+.morale small{display:block;color:#cfc6b6;font:400 14px/1.3 Source,sans-serif;overflow-wrap:anywhere}
+.morale-relic:not(:empty){background:#b78c451a;border-left:2px solid var(--gold);padding:8px 10px;color:var(--gold2);font-size:15px;overflow-wrap:anywhere}
+.morale-lead,.morale-roll,#morale-result{display:flex;align-items:center;gap:12px}
+.morale input,.morale select,.morale button{min-height:42px}
+.morale-lead>div{flex:1;min-width:0}
+.morale-lead b{color:var(--gold2);font:700 18px var(--heading)}
+.morale-lead label{flex:0 0 83px}
+.morale-roll{align-items:end}
+.morale-roll button{margin-bottom:13px;min-width:125px}
+#morale-result{padding:10px 12px;margin-bottom:10px;background:#0d0f12;border:1px solid #514638;gap:7px}
+#morale-result strong{margin-left:5px;font-size:16px;line-height:1.25}
+.morale-die{width:36px;height:36px;flex:none;background:var(--gold2);border-radius:5px;fill:#21190f}
+.morale-die:empty{background:#343331;border:1px dashed #817454}
+#morale-result[data-outcome="Passed"]{background:#20352a;color:#cdecb1;border-color:#667f4a}
+#morale-result[data-outcome="Failed"]{background:#442522;color:#ffc4ac;border-color:#874536}
+@media(max-width:390px),(max-height:660px){
+  #modal:has(.morale) .modal-body{padding:10px 13px}
+  #modal .morale label{margin:3px 0 7px}
+  .morale-roll,.morale-lead{gap:7px}
+  .morale-roll button{margin-bottom:7px;min-width:0;padding-inline:10px;font-size:15px}
+  .morale-die{width:30px;height:30px}
+  #modal:has(.morale) .footer{padding:8px 12px}
+}
 .vp{flex-wrap:wrap;flex:1;min-width:0;justify-content:space-between;border:1px solid var(--line);background:linear-gradient(125deg,var(--wash),#14161a 95%);padding:7px 2px}
 .vp+.vp{background:linear-gradient(125deg,#452423,#17161a)}
 .vp span{flex:0 0 100%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;text-align:center;color:#e2d8c7;font-weight:550;padding:0 5px}

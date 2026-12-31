@@ -70,7 +70,36 @@ Open **System → Campaign mode** during setup. If a saved map opens first, use 
 
 In Boarding actions or System defence, bring two opposing fleets with troops aboard into the same orbit. Choose **Board**, select a boarding party and pick the **Bridge** to force retreat and 1 hull damage, **Engines** for 2 hull damage or **Hangar** to evacuate surviving defenders to their home world. A repelled attack costs the attacking ship 1 hull. Each fleet can attempt one boarding attack per turn. Play in Battle Mode or enter a tabletop result. Each deck offers an optional five-round mission with three objectives worth 1 VP each per round.
 
-### Play your first turn
+### Try The Vesper Run
+
+Launch a separate two-player scenario in [fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth&scenario=vesper), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh&scenario=vesper) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow&scenario=vesper). The same scenario is available under **Campaigns**. Select **Start The Vesper Run**, then **Invite** to play with a friend. The journal holds the briefing.
+
+In fifth edition, *Resolute* controls orbit. Launch an **Orbital strike**, **Land troops** with the Conscripts carrying the Banner of the Ninth, and fight the garrison. Try **Morale check** in Battle Mode. If you take Vesper and keep the lane to Karsk clear, its forge cuts the price of sending Pask from 4 RP to 3. Use **Reinforcements** to send him to Vesper, then watch for *Nightfall* on the direct route from Morholt. An enemy fleet in orbit can hold up the convoy.
+
+### Campaign operations
+
+These optional house rules work across all three editions and campaign modes. New setups include them by default. Turn them off under **System** for classic play. In a previous save, the active commander can select **Orders → Enable campaign operations** for everyone. This preserves positions, damage, scores and remaining actions. Export a copy first if you want to keep both versions.
+
+* **System** sets the starting balance, income and convoy travel time. The defaults give each commander 6 reinforcement points (RP), 2 more at the start of each subsequent turn, and a one-round journey. Unspent RP carry over. An existing campaign receives its first income in the round after activation.
+* **Deploy → Location → Campaign reserve** holds a unit off the map. Under **Reinforcements** you can dispatch reserves and wiped units at full strength to a secure surface or a friendly ship stationed there. The journey takes 1–3 rounds. The route must be friendly and clear of hostile troops and fleets, including both endpoints. A blocked convoy or one whose ship has moved waits and retries each turn. Recall it for 1 AP to refund the original RP.
+* **Units** lets you replace casualties immediately at home or on a secure route. Dispatches and replacements cost 1 AP plus 1 RP for every 50 points of missing strength, rounded up. Refitting a fleet costs 1 AP plus 1 RP per missing hull point. A supplied forge saves 1 RP on each order, with a minimum charge of 1 RP.
+* **Worlds → Strategic site** assigns installations. Their benefits follow control and supply. The map shows working installations in green and crosses out inactive ones. Look for blue convoy chevrons, gold relic diamonds and red strike markers. The **Standings** ledger links each entry to its planet.
+
+| Site | Benefit |
+| --- | --- |
+| Muster depot | +1 RP per later turn for each active depot |
+| Forge works | Save 1 RP on each repair, replacement or convoy across your forces |
+| Bastion | +2 ground VP defending this planet. The walls still function when enemies land if orbit and the rest of the route are clear |
+| Defence relay | +1 to all friendly space battle rolls |
+| Holy shrine | One portable named relic with an optional starting bearer |
+
+**Orbital strikes** require sole control of orbit, an enemy on the ground and friendly troops on site or aboard a ship there. Each ship may fire once per turn. Spend 1 AP and 1 RP on a barrage. On a D6, a 1 misses, 2–3 adds 1 VP, 4–5 adds 2 VP and 6 adds 4 VP. A precision strike costs 1 AP and 2 RP and adds 2 VP plus the target's planetary defence. Only one strike can be pending at a world. The bonus applies to your next ground fight against that opponent this turn. Keep the firing ship there and maintain orbital control. The tabletop score is entered before bonuses.
+
+**Holy relics** may start at a shrine or with a deployed unit. Spend 1 AP to recover a relic on a secure world or pass it to another unit on the same surface or ship. The bearer must participate in the battle. Allies receive +1 Leadership for morale checks, up to 10. Multiple relics, relays and forges each give their benefit only once. If the bearer is wiped, the relic drops at that battle's world. Either side may recover it. A ship with troops and sole orbital control can also recover a relic dropped away from its shrine.
+
+In a ground or boarding battle, **Morale check** suggests a unit's Leadership. Enter two tabletop dice or roll 2D6 in the app. A total at or below the target passes. You can adjust Leadership for the situation. Opposing units use their deployment profiles because their casualties are recorded at settlement. Select **Wiped out** for the opposing relic bearer if necessary. The check is logged for the table to resolve. It leaves the original roster unchanged.
+
+### Play your first turn in a custom campaign
 
 1. Open fifth edition. Under **Forces**, choose the Imperial Guard and Chaos Space Marines starters, then **Begin campaign**. In the default Relief scenario, the Guard fleet *Resolute* arrives above Vesper. Eight enemy units hold the surface. *Nightfall* blocks your landing.
 2. Choose **Engage Nightfall**. Pick a tactic for each fleet and either enter two dice or let the app roll. On a shared phone, hide your first order before passing the device. To try a decisive win, use Intercept and a 6 against Broadside and a 1.
@@ -91,7 +120,7 @@ Drag the 3D map to orbit. Pinch to zoom and move with two fingers to pan. On a c
 
 Each order costs one action point. Moving crosses one route. In orbit both fleets roll D6 and add their tactic rating. Broadside uses twice attack and beats Screen. Screen uses twice armour and beats Intercept. Intercept uses attack plus armour and beats Broadside. The winning tactic adds 2 to the roll. The loser retreats and takes one damage, or two if behind by at least three. A tie damages both ships. Disabled fleets return home with their cargo.
 
-A hostile fleet blocks landings, embarkation, supply and scoring. Sole orbital control adds the configured bonus to ground VP. The surface owner adds its defence. A wipeout overrides the points result. Defeated survivors evacuate to a nearby friendly fleet. With persistent losses enabled, restore soldiers, damaged weapons and hulls at home or along a route of friendly worlds clear of hostile ships.
+A hostile fleet blocks landings, embarkation, supply and scoring. Sole orbital control adds the configured bonus to ground VP. The surface owner adds its defence. A wipeout overrides the points result. Defeated survivors evacuate to a nearby friendly fleet. With persistent losses enabled, restore soldiers, damaged weapons and hulls at home or along a secure route.
 
 In Planetary conquest, **Standings** forecasts the end of the round. Only held worlds without enemy troops or active enemy fleets score. Highest total wins at the round limit or once any player reaches the target. Set the target to zero to play every round. A tied lead is a draw.
 
@@ -193,7 +222,9 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
+Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
+
+Use `node tests/operations-browser.cjs` to play The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
 
 Use Node 24 to run `node --test tests/rooms.cjs` against an in-memory database. With Playwright and Chrome, run `node tests/modes-browser.cjs` for shipboard missions and defence, then `node tests/campaign-launch.cjs` after a public build to check offline upgrades. The optional `node tests/live.cjs` uses a temporary room on the deployed service with three isolated browser profiles and synthetic armies.
 

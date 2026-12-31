@@ -1,0 +1,36 @@
+/* The campaign ledger uses the same key and team colours as the star chart. */
+.cp-ledger{margin-top:18px;font-variant-numeric:tabular-nums}
+.cp-ledger .cp-kicker span{margin-left:auto;color:var(--subtle);font:600 14px Source,sans-serif;text-transform:none;letter-spacing:0}
+.cp-ledger table{font-size:15px;background:var(--glass)}
+.cp-ledger thead{background:#272a30;color:var(--glow)}
+.cp-ledger tr th,.cp-ledger tr td{border:0;border-bottom:1px solid #ffffff1c;padding:9px 8px;line-height:1.22}
+.cp-ledger tr :is(th:not(:first-child),td){width:20%;text-align:right;white-space:nowrap}
+.cp-ledger tbody td{font-weight:700}
+.cp-ledger td:nth-child(3){color:#90e1bc}
+.cp-ledger tbody tr:nth-child(odd){background:transparent}
+.cp-ledger tbody tr.ca-current{box-shadow:inset 2px 0 var(--gold);background:#b7944f1a}
+.cp-ledger .ca-empty{display:block;padding:0 0 6px}
+.cp-ledger .ca-active{--signal:#90e1bc}
+.cp-ledger .ca-idle{--signal:#bdb8ae}
+.cp-ledger .ca-relic{--signal:#ffd16e}
+.cp-ledger .ca-convoy{--signal:#88d6ff}
+.cp-ledger .ca-strike{--signal:#ff967d}
+.cp-ledger .ca-entry{display:grid;grid-template-columns:32px minmax(0,1fr) 10px;gap:11px;padding:12px 3px;text-align:left;color:inherit;min-height:48px}
+.cp-ledger .ca-entry:focus-visible{outline:2px solid var(--glow);outline-offset:-2px}
+.cp-ledger .ca-next{font:23px Georgia,serif;color:var(--gold)}
+.cp-ledger .ca-stamp{display:grid;place-items:center;width:32px;height:36px;align-self:start;color:var(--signal);background:linear-gradient(165deg,#2c3643,#080f18);border-block:1px solid currentColor;clip-path:polygon(50% 0,100% 15%,100% 73%,50% 100%,0 73%,0 15%);position:relative}
+.cp-ledger .ca-stamp svg{width:21px;height:21px}
+.cp-ledger .ca-idle .ca-stamp:after{content:"";position:absolute;width:25px;height:1.8px;transform:rotate(-45deg);background:currentColor;box-shadow:0 0 0 1px #0c1016}
+.cp-ledger .ca-row{display:flex;gap:1px 8px;flex-wrap:wrap;align-items:baseline;justify-content:space-between}
+.cp-ledger .ca-row strong{font-size:16px;max-width:none;text-align:left;color:#fff3d9}
+.cp-ledger .ca-row b{font:650 14px Source,sans-serif;color:var(--signal)}
+.cp-ledger .ca-meta,.cp-ledger .ca-entry small{display:block;margin-top:3px;line-height:1.3}
+.cp-ledger .ca-meta{font-size:15px}
+.cp-ledger .ca-entry small{font-size:14px}
+@media(max-width:654px),(max-width:940px) and (orientation:portrait){
+  .cp-ledger,.cp-ledger .ca-entry{scroll-margin-block:50px 74px}
+}
+@media(max-width:359px){
+  .cp-ledger .ca-entry{gap:7px}
+  .cp-ledger .cp-kicker{letter-spacing:1.3px}
+}

@@ -4,6 +4,8 @@
 // A unit's fleet and surface location are mutually exclusive. Its Battle Mode
 // source is unique inside its own player's roster, not across opponents.
 const CampaignState=(()=>{
+  const L=typeof module==="undefined"?CampaignLogistics:require("./campaign-logistics.js");
+  const H=typeof module==="undefined"?CampaignSupport:require("./campaign-support.js");
   const types=["hive","forge","ocean","ice","desert","garden","volcanic","gas"];
   const beats={broadside:"screen",screen:"intercept",intercept:"broadside"};
   const between=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
@@ -31,6 +33,7 @@ const CampaignState=(()=>{
     return owners.size>1?"contested":owners.values().next().value??null;
   }
   function supplied(s,id,p){
+    if(s.operations)return L.secure(s,id,p);
     const start=player(s,p)?.home;
     return !!start&&reachable(s,start,w=>world(s,w).owner===p&&!blocked(s,w,p)).has(id);
   }
@@ -49,6 +52,10 @@ const CampaignState=(()=>{
     check(Array.isArray(s.players)&&s.players.length,"Choose your players.");
     for(const p of s.players)p.score=0;
     Object.assign(s,{round:1,turn:s.players[0].id,ap:s.actions,log:[],winner:null});
+    if(s.operations){
+      L.initialize(s);
+      H.initialize(s);
+    }
     validate(s);
     if(s.mode==="defence"){
       const capital=world(s,s.capital);
@@ -143,6 +150,14 @@ const CampaignState=(()=>{
     }
     check(Array.isArray(s.log)&&s.log.every(e=>record(e)&&players.has(e.player)&&
       between(e.round,1,s.round)&&string(e.text,4096)),"Invalid campaign history.");
+    if(s.operations){
+      check(record(s.operations),"Invalid campaign operations.");
+      L.validate(s);
+    }else{
+      check(s.operations===undefined&&s.convoys===undefined&&s.players.every(p=>p.rp===undefined)&&
+        s.units.every(u=>u.reserve===undefined),"Unexpected resources in a classic campaign.");
+    }
+    H.validate(s);
     return true;
   }
 
@@ -152,12 +167,13 @@ const CampaignState=(()=>{
     check([a.tactic,a.counter].every(t=>typeof t==="string"&&Object.hasOwn(beats,t)),"Select a tactic for each fleet.");
     const rating=(ship,stance)=>stance==="broadside"?2*ship.attack:
       stance==="screen"?2*ship.armor:ship.attack+ship.armor;
-    return {own:rating(f,a.tactic)+(beats[a.tactic]===a.counter?2:0),
-      enemy:rating(op,a.counter)+(beats[a.counter]===a.tactic?2:0)};
+    return {own:rating(f,a.tactic)+(beats[a.tactic]===a.counter?2:0)+L.relay(s,f.player),
+      enemy:rating(op,a.counter)+(beats[a.counter]===a.tactic?2:0)+L.relay(s,op.player)};
   }
   function ground(s,id,enemy){
     const troops=onGround(s,id),control=orbit(s,id),owner=world(s,id)?.owner;
-    const bonus=p=>(control===p?s.bonus:0)+(owner===p?world(s,id).defence:0);
+    const bonus=p=>(control===p?s.bonus:0)+(owner===p?world(s,id).defence:0)+
+      (s.operations?L.bastion(s,id,p)+H.bonus(s,id,p,enemy):0);
     return {own:troops.filter(u=>u.player===s.turn),enemy:troops.filter(u=>u.player===enemy),
       ownBonus:bonus(s.turn),enemyBonus:bonus(enemy)};
   }
@@ -201,6 +217,7 @@ const CampaignState=(()=>{
     }
   }
   function endTurn(s){
+    if(s.operations)H.end(s);
     const index=s.players.findIndex(p=>p.id===s.turn);
     const first=index===s.players.length-1;
     if(first){
@@ -213,6 +230,7 @@ const CampaignState=(()=>{
     s.turn=next.id;
     s.ap=s.actions;
     log(s,next.name+" takes command.");
+    if(s.operations)L.begin(s);
   }
   function retreat(s,f){
     if(f.hull===0){
@@ -323,7 +341,8 @@ const CampaignState=(()=>{
       if(evacuated)text.push(evacuated+" unit"+(evacuated===1?"":"s")+" evacuated to "+ship.name+".");
     }
     if(raid)resolveDeck(s,a,victor,text);
-    log(s,text.join(" ")+(raid?"":settle(s,w)));
+    const extra=s.operations?H.afterBattle(s,a,b,w.id):"";
+    log(s,text.join(" ")+(raid?"":settle(s,w))+extra);
   }
 
   function boardingParty(s,a){
@@ -347,9 +366,28 @@ const CampaignState=(()=>{
   function order(s,a,preview){
     check(!s.winner,"This campaign has ended.");
     check(record(a),"Choose an order.");
+    if(a.type==="enable"){
+      check(!s.operations,"Campaign operations are already enabled.");
+      return ()=>{
+        // Existing games keep every wound, deployed unit and order. Starting
+        // resources cover the activation round for every commander.
+        for(const w of s.worlds){delete w.site;delete w.relic;delete w.bearer;}
+        H.defaults(s);
+        if(s.round>1)s.operations.since=s.round;
+        L.initialize(s,true);
+        H.initialize(s);
+        validate(s);
+        log(s,"Campaign operations enabled. Each commander starts with "+s.operations.start+" RP.");
+      };
+    }
     if(a.type==="end")return ()=>endTurn(s);
     check(s.ap>0,"No actions left. End your turn.");
     const p=player(s,s.turn);
+    if(["strike","recover","pass-relic"].includes(a.type))return H.order(s,a);
+    if(a.type==="dispatch"||a.type==="recall"){
+      check(s.operations,"Enable campaign operations first.");
+      return L.order(s,a);
+    }
     if(a.type==="ground"||a.type==="board"){
       const raid=a.type==="board";
       const w=world(s,raid?fleet(s,a.fleet)?.world:a.world);
@@ -374,14 +412,19 @@ const CampaignState=(()=>{
     if(a.type==="replace"){
       const u=s.units.find(x=>x.id===a.unit);
       check(u?.player===s.turn,"Choose one of your own units.");
+      check(!s.operations||u.remaining,"Dispatch a convoy for reserves and destroyed units.");
       const id=u.world??fleet(s,u.fleet).world;
       check(u.remaining<u.max||u.damage,"This unit is already at full strength.");
       check(id===p.home||supplied(s,id,s.turn),"Open a supply route or return home to replace losses.");
+      const cost=L.cost(s,u);
+      if(s.operations)L.affordable(p,cost);
       return ()=>{
         const reinforcement=u.world!==null&&!u.remaining;
         u.remaining=u.max;u.damage=null;
         const w=world(s,id);
-        log(s,u.name+" restored to full strength at "+w.name+"."+(reinforcement?settle(s,w):""));
+        if(s.operations)p.rp-=cost;
+        log(s,u.name+" restored to full strength at "+w.name+(cost?" for "+cost+" RP":"")+"."+
+          (reinforcement?settle(s,w):""));
       };
     }
     const f=fleet(s,a.fleet);
@@ -390,9 +433,12 @@ const CampaignState=(()=>{
     if(a.type==="repair"){
       check(f.hull<f.max,"This fleet is undamaged.");
       check(f.world===p.home||supplied(s,f.world,s.turn),"Open a supply route or return home to repair.");
+      const cost=L.refit(s,f);
+      if(s.operations)L.affordable(p,cost);
       return ()=>{
         f.hull=f.max;
-        log(s,f.name+" refitted at "+w.name+".");
+        if(s.operations)p.rp-=cost;
+        log(s,f.name+" refitted at "+w.name+(cost?" for "+cost+" RP":"")+".");
       };
     }
     check(f.hull>0,"Repair this fleet before giving orders.");
@@ -438,8 +484,9 @@ const CampaignState=(()=>{
   function apply(s,a){
     const next=structuredClone(s);
     const perform=order(next,a,false);
-    if(a.type!=="end")next.ap--;
+    if(a.type!=="end"&&a.type!=="enable")next.ap--;
     perform();
+    if(next.operations)H.prune(next);
     return next;
   }
   return {create,validate,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply};

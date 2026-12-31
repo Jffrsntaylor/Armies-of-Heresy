@@ -37,6 +37,9 @@ const Campaign=(()=>{
   const fail=t=>{throw Error(t);};
   const M=CampaignModes.create({flag,button,option,choices,select,num,pair,msg,help,team,check,sum,prompt,applyOrder,launch:e=>{requireTurn();encounter=e;launchBattle();}});
   const conquest=()=>!s.mode||s.mode==="conquest";
+  const L=CampaignLogistics,H=CampaignSupport;
+  const ops=CampaignOperations.create({button,option,choices,select,field,num,pair,msg,help,check,flag,prompt,applyOrder,actionBar});
+  const editable=()=>!draft&&!encounter&&!s.winner&&canEdit();
 
   function prompt(title,body,label,submit){
     box.innerHTML=`<form><div class="bar"><h2 id="cp-dialog-title">${esc(title)}</h2>${tool("dismiss","Close","close")}</div>
@@ -78,6 +81,8 @@ const Campaign=(()=>{
     try{
       if(on)sessionStorage.setItem(activeKey,game);
       else sessionStorage.removeItem(activeKey);
+      if(on&&!draft)sessionStorage.setItem(activeKey+".id",id);
+      else sessionStorage.removeItem(activeKey+".id");
     }catch{}
   }
   function saveCampaign(){
@@ -103,6 +108,7 @@ const Campaign=(()=>{
       s=D.preset(db,game,null,hot);notice("This roster could not deploy. Starter armies selected.");
     }
     selected=hot?"w1":"w0";layout="spiral";routes="web";commander="p0";
+    H.defaults(s);
     id=null;draft=true;page=0;encounter=null;past=[];future=[];
     saveCampaign();
   }
@@ -296,19 +302,54 @@ const Campaign=(()=>{
     page=0;draft=false;past=[];future=[];unitFilter="all";
     if(!keepDraft)clearDraft();
   }
-  function open(){
+  function vesperRun(){
+    beforeSwitch();
+    const c=D.preset(db,game,null,true);
+    H.defaults(c);
+    c.name="The Vesper Run";c.actions=6;c.roundLimit=6;c.target=15;
+    c.fleets[1].world="w3";
+    c.links.push(["w1","w3"]);
+    c.worlds[1].site="forge";c.worlds[2].site="shrine";
+    const ours=c.units.filter(u=>u.player==="p0"),theirs=c.units.filter(u=>u.player==="p1");
+    const bearer=ours.find(u=>u.name==="Conscripts")||ours[1],reserve=ours.at(-1);
+    reserve.reserve=true;theirs.at(-1).reserve=true;
+    c.worlds[2].relic="Banner of the Ninth";c.worlds[2].bearer=bearer.id;
+    D.place(theirs[1],null,c.fleets[1].id);
+    const briefing=[
+      "Resolute has slipped through the cordon. Hold orbit over Vesper. Call an orbital strike before Nightfall returns from Morholt.",
+      "Land "+bearer.name+" with the Banner of the Ninth, then fight for the forge. Use Morale check in Battle Mode for +1 Leadership.",
+      "Dispatch "+reserve.name+" from Reinforcements. Taking the forge first saves 1 RP. Keep the route open until the convoy arrives.",
+      "Score 15 VP or lead after six rounds. Your opponent can blockade the forge to interrupt deliveries."
+    ];
+    prompt(c.name,flag("Ready to play · Planetary conquest","orbit")+
+      help(c.players[0].name+" vs "+c.players[1].name)+
+      briefing.map((text,i)=>msg((i+1)+" · "+text)).join("")+
+      msg("Starts a separate campaign with two starter armies. Your roster and saved games stay intact."),
+      "Start The Vesper Run",()=>{
+        beforeSwitch();
+        const state=S.create(c);
+        for(const text of briefing)state.log.push({round:1,player:state.turn,text});
+        restore({state,format,selected:"w1"},uid(),true);
+        stopLive();saveCampaign();hideHits();mount();
+      });
+  }
+  function open(vesper=false){
     if(active()||Battle.active()||connecting)return;
     const invite=CampaignLive.invitation();
     if(invite!==null){connectRoom(invite);return;}
-    let pending;
-    try{pending=JSON.parse(sessionStorage.getItem(prefix+"setup."+game));}catch{}
-    const latest=allSaves()[0];
-    if(pending?.s?.game===game){
+    if(vesper){vesperRun();return;}
+    let pending,resumeId;
+    try{
+      pending=JSON.parse(sessionStorage.getItem(prefix+"setup."+game));
+      resumeId=sessionStorage.getItem(activeKey+".id");
+    }catch{}
+    const saves=allSaves(),resume=saves.find(([k])=>k===resumeId),latest=resume||saves[0];
+    if(!resume&&pending?.s?.game===game){
       ({s,layout,routes,selected,commander,page}=pending);id=null;draft=true;encounter=null;past=[];future=[];
     }else if(latest){
       const code=CampaignLive.saved(latest[0]);
       if(code){connectRoom(code);return;}
-      try{restore(latest[1],latest[0]);}catch{setup();notice("Saved campaign could not be loaded. Check its catalogue version.");}
+      try{restore(latest[1],latest[0],true);}catch{setup();notice("Saved campaign could not be loaded. Check its catalogue version.");}
     }else setup();
     hideHits();mount();
   }
@@ -356,6 +397,7 @@ const Campaign=(()=>{
         ${tool("delete","Delete campaign","trash",k)}</div>`).join("")+
       (draft?"":button("export","Export current campaign","share","",primary)+button("chronicle","Download journal","scroll","","cp-wide"))+
       actionBar(button("new","New campaign","plus"),button("import","Import file","folder"))+
+      button("vesper","Play The Vesper Run","orbit","","cp-wide")+
       msg("Files include army choices, player names, unit records and notes. Keep a backup before clearing browser data."));
   }
   async function importCampaign(file){
@@ -393,11 +435,11 @@ const Campaign=(()=>{
   }
   function updateMap(){
     map.update({seed:s.seed,star:s.star,selected,links:s.links,destinations:plot?S.neighbors(s,selected):[],worlds:s.worlds.map(w=>({
-      ...w,color:player(w.owner)?.color||null,
-      garrisons:s.players.map(p=>({color:p.color,units:s.units.filter(u=>!u.omitted&&u.world===w.id&&u.player===p.id&&u.remaining>0).length})).filter(x=>x.units),
-      ground:s.units.filter(u=>!u.omitted&&u.world===w.id&&u.remaining>0).length,
+      ...w,...ops.mapMeta(s,w),color:player(w.owner)?.color||null,
+      garrisons:s.players.map(p=>({color:p.color,units:s.units.filter(u=>!u.omitted&&!u.reserve&&u.world===w.id&&u.player===p.id&&u.remaining>0).length})).filter(x=>x.units),
+      ground:s.units.filter(u=>!u.omitted&&!u.reserve&&u.world===w.id&&u.remaining>0).length,
       fleets:onWorld(w.id).filter(f=>f.hull).map(f=>({color:player(f.player).color,name:f.name,
-        units:s.units.filter(u=>!u.omitted&&u.fleet===f.id&&u.remaining>0).length}))
+        units:s.units.filter(u=>!u.omitted&&!u.reserve&&u.fleet===f.id&&u.remaining>0).length}))
     }))});
   }
   function top(){
@@ -421,6 +463,7 @@ const Campaign=(()=>{
     $("#cp-tabs").innerHTML=tabs.map((t,i)=>`<button type="button" data-cp="page" data-v="${i}" aria-pressed="${i===page}">${t}</button>`).join("");
     const panel=$("#cp-panel"),scroll=panel.scrollTop;
     panel.innerHTML=(draft?[systemView,worldView,forceView,deployView]:[ordersView,unitsView,scoresView,logView])[page]();
+    if(!draft&&s.operations&&page===2)panel.insertAdjacentHTML("beforeend",CampaignAtlas.ledger(s));
     panel.scrollTop=reset?0:scroll;
     $("#cp-foot").innerHTML=plot?button("cancel-move","Cancel move","back","","cp-wide"):draft?
       (page<3?button("page",tabs[page+1],"next",page+1):button("page","Review","back",0))+button("start","Begin campaign","flag","","primary"):
@@ -434,12 +477,12 @@ const Campaign=(()=>{
   // Setup stays editable until the first order. Roster snapshots retain
   // squad names, gear and costs even if the original army is later deleted.
   function systemView(){
-    return flag("Campaign setup","orbit")+M.setup(s)+field("Campaign name","name",s.name)+
+    return flag("Campaign setup","orbit")+M.setup(s)+button("vesper","Play The Vesper Run","swords","","cp-wide")+field("Campaign name","name",s.name)+
       s.players.map(p=>`<button type="button" data-cp="force" data-v="${p.id}" class="cp-unit">${dot(p)}<span>${esc(p.name)}</span><strong>${sum(s.units.filter(u=>u.player===p.id&&!u.omitted))}</strong>${icon("edit")}</button>`).join("")+
       pair(num("Worlds","count",s.worlds.length,Math.max(3,s.players.length),12),menu("Star","star",["gold","blue","white","red"],s.star))+
       pair(menu("Layout","layout",["spiral","ring"],layout),menu("Routes","routes",["web","ring","hub","custom"],routes))+
       `<div class="cp-seed">${num("System seed","seed",s.seed,0,4294967295)}${button("roll","Generate","dice")}</div>`+
-      M.settings(s);
+      ops.settings(s)+M.settings(s);
   }
   function worldView(){
     const w=world(selected);
@@ -447,7 +490,7 @@ const Campaign=(()=>{
       field("World name","wname",w.name,38)+pair(menu("Terrain","type",D.types,w.type),
         select("Controlled by","owner",option("","Neutral",w.owner||"")+choices(s.players,w.owner)))+
       pair(conquest()?num("Victory points","value",w.value,0,20):"",num("Defence bonus","defence",w.defence,0,10))+
-      msg("The owner adds defence to its ground score. Terrain changes the planet’s appearance.")+
+      msg("The owner adds defence to its ground score. Terrain changes the planet’s appearance.")+ops.setupWorld(s,w)+
       flag("Route network","ship")+
       s.worlds.filter(x=>x.id!==w.id).map(x=>check(x.name,"link",x.id,S.neighbors(s,w.id).includes(x.id))).join("")+
       msg("Travel costs one order per route. All worlds need a path to the network.")+
@@ -484,11 +527,18 @@ const Campaign=(()=>{
       ...s.worlds.map(w=>({id:w.id,name:"Surface · "+w.name}))];
     const units=s.units.filter(u=>u.player===p.id);
     return flag("Initial deployment","flag")+playerPicker(p)+
-      msg("Place each unit aboard a fleet or on a world. Rename squads or leave non-combat entries out of the campaign.")+
+      msg("Place units aboard a fleet or on a world."+(s.operations?" Campaign reserves wait off the map until dispatched for RP.":"")+" Leave non-combat entries out of the campaign.")+
       select("Move all units to","all",option("","Choose destination…","")+choices(targets,null))+
-      units.map(u=>`<div class="cp-deploy"><small>${u.max} strength · ${fmt(u.points)} pts</small>
+      units.map(u=>`<div class="cp-deploy"><small>${u.max} strength · ${fmt(u.points)} pts${u.reserve?" · "+L.cost(s,u)+" RP to dispatch":""}</small>
         ${field("Unit name","unit-"+u.id,u.name,70)}
-        ${select("Location","location-"+u.id,option("omit","Leave out of campaign",u.omitted?"omit":"")+choices(targets,u.omitted?"omit":u.world||u.fleet))}</div>`).join("");
+        ${select("Location","location-"+u.id,option("omit","Leave out of campaign",u.omitted?"omit":"")+
+          (s.operations?option("reserve","Campaign reserve",u.reserve?"reserve":""):"")+choices(targets,u.omitted||u.reserve?"":u.world||u.fleet))}</div>`).join("");
+  }
+  function cleanBearers(){
+    for(const w of s.worlds){
+      const u=squad(w.bearer);
+      if(!u||u.reserve||u.omitted||w.site!=="shrine")delete w.bearer;
+    }
   }
   function setDraft(input){
     const k=input.name,v=input.value.trim(),w=world(selected),p=player(commander);
@@ -499,12 +549,24 @@ const Campaign=(()=>{
       case "name":s.name=v;break;
       case "roundLimit":case "target":case "actions":case "bonus":s[k]=+v;break;
       case "attrition":s.attrition=input.checked;break;
+      case "operations":
+        if(input.checked)H.defaults(s);
+        else{
+          delete s.operations;
+          for(const u of s.units)delete u.reserve;
+          for(const x of s.worlds){delete x.site;delete x.relic;delete x.bearer;}
+        }
+        break;
+      case "rp-start":case "rp-income":case "rp-delay":s.operations[k.slice(3)]=+v;break;
+      case "site":w.site=v;delete w.relic;delete w.bearer;break;
+      case "relic":w.relic=v;break;
+      case "bearer":if(v)w.bearer=v;else delete w.bearer;break;
       case "layout":layout=v;D.arrange(s,layout);break;
       case "seed":s.seed=+v;D.arrange(s,layout);break;
       case "routes":routes=v;if(v!=="custom")D.pattern(s,v);else page=1;break;
       case "count":
         if(routes==="custom")routes="web";
-        D.resize(s,+v,layout,routes);M.repair(s);if(!world(selected))selected=s.worlds[0].id;break;
+        D.resize(s,+v,layout,routes);M.repair(s);if(s.operations)H.defaults(s);if(!world(selected))selected=s.worlds[0].id;break;
       case "planet":selected=v;break;
       case "wname":w.name=v;break;
       case "type":w.type=v;break;
@@ -522,18 +584,24 @@ const Campaign=(()=>{
         if(v==="")return;
         const roster=rosterList()[+v];
         const automatic=p.name===p.roster.name;
+        const previous=new Set(s.units.filter(u=>u.player===p.id).map(u=>u.id));
         D.muster(db,s,p,roster);
+        for(const x of s.worlds)if(previous.has(x.bearer))delete x.bearer;
         if(automatic)p.name=p.roster.name;
         break;
       }
-      case "all":if(v)for(const u of s.units.filter(u=>u.player===p.id&&!u.omitted))D.place(u,world(v)?v:null,fleet(v)?v:null);break;
+      case "all":if(v)for(const u of s.units.filter(u=>u.player===p.id&&!u.omitted)){
+        delete u.reserve;D.place(u,world(v)?v:null,fleet(v)?v:null);
+      }break;
       default:{
         const [key,ref]=k.split("-");
         const f=fleet(ref);
         if(key==="unit")squad(ref).name=v;
         if(key==="location"){
+          delete squad(ref).reserve;delete squad(ref).omitted;
           if(v==="omit")squad(ref).omitted=true;
-          else{delete squad(ref).omitted;D.place(squad(ref),world(v)?v:null,fleet(v)?v:null);}
+          else if(v==="reserve")squad(ref).reserve=true;
+          else D.place(squad(ref),world(v)?v:null,fleet(v)?v:null);
         }
         if(key==="ship")f.name=v;
         if(key==="base")f.world=v;
@@ -541,7 +609,7 @@ const Campaign=(()=>{
         if(key==="max")f.hull=f.max;
       }
     }
-    saveCampaign();
+    cleanBearers();saveCampaign();
     // Do not replace a focused control between pointerdown and click.
     if(["text","number","range","color"].includes(input.type)&&k!=="count"){top();updateMap();}
     else paint();
@@ -574,11 +642,11 @@ const Campaign=(()=>{
         const state=S.create({...s,players,units:s.units.filter(u=>!u.omitted)});
         validate({format,state});
         s=state;draft=false;id=uid();page=0;unitFilter="all";
-        clearDraft();saveCampaign();paint(true);return;
+        clearDraft();session(true);saveCampaign();paint(true);return;
       }
       default:return;
     }
-    saveCampaign();paint();
+    cleanBearers();saveCampaign();paint();
     if(action==="add-fleet")$("#cp-panel").lastElementChild?.scrollIntoView({block:"nearest"});
   }
 
@@ -588,7 +656,7 @@ const Campaign=(()=>{
     const owner=S.orbit(s,key);
     return owner==="contested"?"Contested":owner?team(player(owner))+" · +"+s.bonus+" VP":"Open";
   };
-  const strength=u=>u.remaining+"/"+u.max+(u.damage?" · Damaged":"");
+  const strength=u=>s.convoys?.some(c=>c.unit===u.id)?"In transit":u.reserve?"Reserve":u.remaining+"/"+u.max+(u.damage?" · Damaged":"");
   const pending=()=>`<div class="cp-alert">${flag("In progress","swords")}
     <b>${encounter.type==="board"?"Boarding "+esc(fleet(encounter.enemy).name):"Battle for "+esc(world(encounter.world).name)}</b>
     ${msg("Finish the engagement to issue more orders. The strategic map shows the deployment at its start.")}
@@ -611,6 +679,7 @@ const Campaign=(()=>{
         <div>Surface <strong>${team(player(w.owner))}${w.defence?" · +"+w.defence+" defence":""}</strong></div>
         <div>Orbit <strong>${orbitLabel(w.id)}</strong></div>
         <div>Supply <strong>${supplied?"Connected":p.home===w.id?"Home reserves":"Out of supply"}</strong></div></div>`;
+    html+=ops.header(s,!readOnly)+ops.sector(s,w,!readOnly);
     if(!readOnly){
       if(!s.ap)html+=help("No orders left. End your turn to pass command.");
       else if(enemies.length)html+=help("Hostile ships block landings and embarkation."+(blocked&&conquest()?" The blockade also stops this world scoring.":"")+
@@ -634,7 +703,7 @@ const Campaign=(()=>{
         }
         if(f.hull<f.max){
           const reason=S.error(s,{type:"repair",fleet:f.id});
-          actions.push(button("repair","Repair","plus",f.id,"",reason));
+          actions.push(button("repair","Repair"+(s.operations?" · "+L.refit(s,f)+" RP":""),"plus",f.id,"",reason));
           if(reason&&available)actions.push(msg(reason));
         }
       }
@@ -655,16 +724,19 @@ const Campaign=(()=>{
     return html;
   }
   function unitLine(u){
+    const convoy=s.convoys?.find(c=>c.unit===u.id);
+    const detail=convoy?"Bound for "+world(convoy.world).name:!u.remaining&&s.operations?"Awaiting dispatch":
+      world(located(u)).name+" · "+(u.fleet?fleet(u.fleet).name:"Surface");
     return `<button class="cp-unit" data-cp="inspect" data-v="${u.id}" type="button">
       ${dot(player(u.player))}<span><b>${esc(u.name)}</b>
-        <small>${esc(world(located(u)).name)} · ${u.fleet?esc(fleet(u.fleet).name):"Surface"} · ${fmt(u.points)} pts</small></span>
+        <small>${esc(detail)} · ${fmt(u.points)} pts</small></span>
       <strong>${strength(u)}</strong>${icon("next")}</button>`;
   }
   function unitsView(){
     const opts=[{id:"all",name:"All players"},{id:"here",name:"At "+world(selected).name},...s.players];
-    return select("Show forces","filter",choices(opts,unitFilter))+
+    return ops.header(s,editable())+select("Show forces","filter",choices(opts,unitFilter))+
       s.players.filter(p=>["all","here",p.id].includes(unitFilter)).map(p=>{
-        const units=s.units.filter(u=>u.player===p.id&&(unitFilter!=="here"||located(u)===selected));
+        const units=s.units.filter(u=>u.player===p.id&&(unitFilter!=="here"||u.remaining&&located(u)===selected));
         const ships=s.fleets.filter(f=>f.player===p.id&&(unitFilter!=="here"||f.world===selected));
         return `<div class="cp-line"><b>${team(p)}</b><strong>${sum(units)}</strong></div>`+
           ships.map(f=>button("go",f.name+" · "+world(f.world).name+" · "+f.hull+"/"+f.max,"ship",f.world,"cp-wide")).join("")+
@@ -694,16 +766,18 @@ const Campaign=(()=>{
     const e=entries.find(x=>x.id===u.source);
     const reason=S.error(s,{type:"replace",unit:u.id});
     const damaged=u.damage||u.remaining<u.max;
-    const repair=damaged&&!encounter&&!s.winner&&u.player===s.turn&&canEdit();
+    const repair=damaged&&(!s.operations||u.remaining>0)&&editable()&&u.player===s.turn;
     prompt(u.name,flag(p.name,"shield")+`<h3>${esc(e.label)} · ${fmt(u.points)} pts</h3>`+
-      msg(strength(u)+" · "+world(located(u)).name+" · "+(u.fleet?"Aboard "+fleet(u.fleet).name:"On the surface"))+
+      msg(strength(u)+(u.remaining?" · "+world(located(u)).name+" · "+(u.fleet?"Aboard "+fleet(u.fleet).name:"On the surface"):""))+
+      ops.unitInfo(s,u,editable()&&u.player===s.turn)+
       msg((u.battles||0)+" engagements · "+(u.wins||0)+" victories")+
       (u.damage?msg(Object.values(u.damage.damage).reduce((a,b)=>a+b,0)+" damage recorded. "+u.damage.status.join(" · ")):"")+
-      (repair?button("replace","Restore unit · 1 AP","plus",u.id,primary,reason)+(reason?msg(reason):""):"")+
+      (repair?button("replace","Restore unit · 1 AP"+(s.operations?" · "+L.cost(s,u)+" RP":""),"plus",u.id,primary,reason)+(reason?msg(reason):""):"")+
       flag("Fielded equipment","scroll")+
       msg(e.stats.map(x=>x.count+"× "+x.name).join(" · "))+
       msg([...e.weapons.map(x=>x.count+"× "+x.name),...e.gear].join(" · "))+
-      actionBar(button("go","Locate on map","aim",located(u)),canEdit()&&!encounter&&!s.winner?button("rename","Rename","edit",u.id):""));
+      actionBar(u.remaining||!s.operations?button("go","Locate on map","aim",located(u)):"",
+        canEdit()&&!encounter&&!s.winner?button("rename","Rename","edit",u.id):""));
   }
   function guide(){
     prompt("Campaign rules",flag("Tabletop play · 2–4 players","book")+
@@ -712,9 +786,10 @@ const Campaign=(()=>{
       ${msg("Roll D6 plus twice attack for broadside, twice armour for screen, or attack plus armour for intercept. Add 2 for the winning tactic. A tie damages both ships. The loser takes 1 damage, or 2 when beaten by 3 or more, and retreats. Disabled fleets return home with their cargo.")}
       <h3>2 · Land and fight</h3>${msg("Hostile ships stop transfers and scoring. Select Land troops to disembark one or more units. On an empty world this claims it. Against a garrison, fight on the tabletop using Battle Mode or enter a result.")}
       ${msg("Sole control of orbit adds "+s.bonus+" to ground VP. The world’s owner adds defence. A wiped force loses even with a better score. Ties hold. Defeated survivors evacuate to a friendly fleet.")}
-      <h3>3 · Recover and score</h3>${msg("Repair ships and replace losses at home or along an unbroken route of friendly worlds free of hostile fleets. Eliminated units can be restored at home under Units.")}
-      ${M.rules(s)}
+      <h3>3 · Recover and score</h3>${msg("Repair ships and replace losses at home or along an unbroken route of friendly worlds free of hostile fleets. "+(s.operations?"Rebuild wiped units through Reinforcements.":"Eliminated units can be restored at home under Units."))}
+      ${M.rules(s)}${ops.rules(s)}
       <h3>Chart key</h3>${msg("Colours mark players. Shields count surface units and ships count units aboard. Tap a world, drag to orbit, pinch to pan or zoom. On a keyboard use arrows, Home and the planet list.")}
+      ${s.operations?msg("Green installations are active. Crossed symbols are inactive. Blue chevrons count convoys, gold diamonds mark relics and red comets mark orbital strikes. Select an entry in Standings to find it on the map."):""}
       ${msg("Progress saves to this browser. Use Campaigns to export a copy. Strategic undo and redo are available in local play.")}`);
   }
   function checkpoint(next,focus=selected){
@@ -756,7 +831,10 @@ const Campaign=(()=>{
     checkpoint(next,focus);page=s.winner?2:0;
     box.close();paint(true);
     if(a.type==="move")map.travel?.(from,a.to,player(s.turn).color);
-    if(["space","ground","board"].includes(a.type)){
+    if(a.type==="strike"){
+      prompt("Orbital strike",flag(world(selected).name,"aim")+help(s.log.at(-1).text)+
+        button("dismiss","Return to orders","back","",primary));
+    }else if(["space","ground","board"].includes(a.type)){
       const w=world(selected);
       prompt(a.type==="space"?"After the salvo":a.type==="board"?"Boarding result":"Ground result",
         flag(w.name,a.type==="space"?"ship":"flag")+help(s.log.at(-1).text)+
@@ -799,6 +877,7 @@ const Campaign=(()=>{
       <g color="${player(f.player).color}">${shipShape}</g><g transform="translate(300 0) scale(-1 1)" color="${player(other.player).color}">${shipShape}</g>
       <path d="M110 24h80m-40-16v32M140 14l20 20m-20 0 20-20" stroke-width=".8"/></svg>`+
       pair(stance(f,"tactic","die"),stance(other,"counter","other"))+
+      ([f,other].filter(x=>L.relay(s,x.player)).map(x=>msg(x.name+" · +1 from defence relay")).join(""))+
       '<button type="button" id="cp-seal" class="cp-wide">Hide first order &amp; pass device</button>'+
       help("Broadside (2× attack) beats screen (2× armour). Screen beats intercept (attack + armour). Intercept beats broadside. The winning tactic adds 2.")+
       msg("Choose both tactics and roll here or enter physical dice. The loser retreats and takes 1 hull damage, or 2 if beaten by 3+. A draw damages both fleets."),
@@ -826,8 +905,9 @@ const Campaign=(()=>{
     const orbit=S.orbit(state,e.world),owner=state.players.find(p=>p.id===orbit);
     const briefing=(owner?owner.name+" holds orbit (+"+state.bonus+" VP).":orbit?"Orbit contested.":"No fleet overhead.")+
       (w.defence&&w.owner?" "+state.players.find(p=>p.id===w.owner).name+" has +"+w.defence+" defence.":"")+
-      " "+(state.attrition?"Losses persist.":"Casualties return after this battle.");
+      ops.briefing(state,e.world,e.enemy)+" "+(state.attrition?"Losses persist.":"Casualties return after this battle.");
     return {roster:p.roster,opponent:enemy.name,mission:"Battle for "+w.name,briefing,
+      morale:H.morale(state,b),enemyRoster:enemy.roster,enemyForces:b.enemy,
       ownBonus:b.ownBonus,enemyBonus:b.enemyBonus,first:e.first,forces:b.own,saved:e.saved};
   }
   function ground(enemy){
@@ -837,8 +917,10 @@ const Campaign=(()=>{
         <details><summary>${units.length} units · ${sum(units)}</summary>
         ${units.map(u=>msg(u.name+" · "+strength(u))).join("")}</details>`;
     }
+    const note=Battle.moraleNote(opts.morale,player(s.turn).name,player(enemy).name);
     prompt(opts.mission,flag("Ground engagement · 1 AP","swords")+
       line(player(s.turn),b.own,b.ownBonus)+line(player(enemy),b.enemy,b.enemyBonus)+
+      (note?help(note):"")+
       help(opts.briefing)+msg("Track your deployed units in Battle Mode. Record enemy survivors when you finish, or enter both sides’ results here.")+
       select("First turn","first",option("own",player(s.turn).name,"own")+option("enemy",player(enemy).name,"own"))+
       button("manual","Enter tabletop result","edit",enemy,"cp-wide"),"Start Battle Mode",v=>{
@@ -862,11 +944,13 @@ const Campaign=(()=>{
   }
   function resolveGround(enemy,result){
     const b=S.ground(s,selected,enemy);
+    const note=Battle.moraleNote(H.morale(s,b),player(s.turn).name,player(enemy).name);
     const scores=(label,k,v,bonus)=>num(esc(label)+" (+"+bonus+")",k,v,0,9999999);
     const row=(u)=>num(esc(u.name)+" / "+u.remaining,"left-"+u.id,u.remaining,0,u.remaining);
     const choices=result?b.enemy:[...b.own,...b.enemy];
     const survivors=(p,units)=>`<details><summary>${esc(p.name)} · survivors</summary>${units.map(row).join("")}</details>`;
     prompt("Resolve ground battle",flag(world(selected).name,"flag")+
+      (note?help(note):"")+
       (result?help("Battle Mode recorded "+result.own+" – "+result.enemy+" VP before bonuses. "+
         result.losses.reduce((a,l)=>a+b.own.find(u=>u.source===l.source).remaining-l.remaining,0)+" friendly models lost."):
         msg("Enter raw victory points. Orbital support and defences are added automatically.")+
@@ -892,9 +976,11 @@ const Campaign=(()=>{
 
   function handle(action,key){
     if(connecting)return;
+    if(!draft&&s&&ops.handle(s,action,key,selected,editable()))return;
     if(["move","travel","toggle-units","duel","land","embark","repair","replace","ground","board","manual","end","resume","abandon","note","rename"].includes(action))requireTurn();
     switch(action){
       case "share-room":startSharing();break;
+      case "vesper":vesperRun();break;
       case "copy-invite":shareLink(false);break;
       case "send-invite":shareLink(true);break;
       case "claim":case "release":manageRoom(action,key);break;

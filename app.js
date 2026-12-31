@@ -1066,9 +1066,11 @@ const launchCampaign=Object.hasOwn(games,campaignGame);
 switchGame(launchCampaign?campaignGame:Object.hasOwn(games,store.game)?store.game:"hh",null,launchCampaign).then(()=>{
   if(!army)return;
   if(!launchCampaign){Campaign.reopen();return;}
+  const vesper=new URLSearchParams(location.search).get("scenario")==="vesper";
   try{
     const url=new URL(location.href);url.searchParams.delete("campaign");
+    if(vesper)url.searchParams.delete("scenario");
     history.replaceState(null,"",url);
   }catch{}
-  Campaign.open();
+  Campaign.open(vesper);
 });

@@ -145,7 +145,7 @@ const CampaignModes=(()=>{
         flag("Boarding party","swords")+
         check("All aboard","everyone","on",true)+'<div class="cm-party">'+
         b.own.map(u=>check(u.name+" · "+u.remaining+" / "+u.max+" · "+fmt(u.points)+" pts","party",u.id,true)).join("")+
-        '</div><p id="cm-strength" aria-live="polite"></p>'+
+        '</div><p id="cm-strength" aria-live="polite"></p><p id="cm-morale" class="morale-relic" aria-live="polite"></p>'+
         msg("Use your tabletop score. No orbital or planetary bonuses apply. If repelled, your ship loses 1 hull."),
         "Start Battle Mode",(v,data)=>{
           const e={...a,deck:v.deck,first:v.first,units:data.getAll("party"),saved:null};
@@ -168,6 +168,10 @@ const CampaignModes=(()=>{
         $("#cm-effect").textContent=decks[deck][1];
         $("#cm-mission").textContent=mission(deck);
         $("#cm-strength").textContent=picked.size+" selected · "+sum(b.own.filter(u=>picked.has(u.id)));
+        const party=S.board(s,{...a,units:[...picked]});
+        const note=Battle.moraleNote(CampaignSupport.morale(s,party),find(s.players,s.turn).name,defender.name);
+        $("#cm-morale").hidden=!note;
+        $("#cm-morale").textContent=note;
         const manual=data.get("play")==="manual",submit=form.querySelector('[type="submit"]');
         submit.textContent=manual?"Enter result":"Start Battle Mode";
         form.elements.first.disabled=manual;submit.disabled=!picked.size;
@@ -179,6 +183,7 @@ const CampaignModes=(()=>{
     function options(s,e){
       const b=S.board(s,e),ship=find(s.fleets,e.enemy);
       return {roster:find(s.players,s.turn).roster,opponent:find(s.players,ship.player).name,
+        enemyRoster:find(s.players,ship.player).roster,enemyForces:b.enemy,morale:CampaignSupport.morale(s,b),
         mission:ship.name+" · "+decks[e.deck][0],boarding:true,stations:stations[e.deck],
         briefing:decks[e.deck][1]+" A repelled raid costs the attacker 1 hull. "+
           (s.attrition?"Losses persist. ":"Casualties return after the raid. ")+mission(e.deck),
@@ -193,6 +198,7 @@ const CampaignModes=(()=>{
     function resolve(s,e,result){
       const b=S.board(s,e),ship=find(s.fleets,e.enemy);
       const attacker=find(s.players,s.turn),defender=find(s.players,ship.player);
+      const morale=Battle.moraleNote(CampaignSupport.morale(s,b),attacker.name,defender.name);
       const crew=result?b.enemy:[...b.own,...b.enemy];
       const survivors=(player,list)=>`<details><summary>${esc(player.name)} · survivors</summary>
         ${list.map(u=>num(esc(u.name)+" / "+u.remaining,"left-"+u.id,u.remaining,0,u.remaining)).join("")}</details>`;
@@ -206,6 +212,7 @@ const CampaignModes=(()=>{
           own:result?.own??+v.own,other:result?.enemy??+v.other,losses};
       }
       prompt("Resolve boarding",flag(ship.name+" · "+decks[e.deck][0],"ship")+
+        (morale?help(morale):"")+
         (result?help("Battle Mode recorded "+result.own+" – "+result.enemy+" VP and "+
           result.losses.reduce((n,l)=>n+b.own.find(u=>u.source===l.source).remaining-l.remaining,0)+" friendly casualties."):
         pair(num(esc(attacker.name)+" VP","own",0,0,9999999),num(esc(defender.name)+" VP","other",0,0,9999999)))+

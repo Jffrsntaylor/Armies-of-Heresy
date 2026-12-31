@@ -250,9 +250,10 @@ const CampaignMap=(()=>{
   function garrisons(body){
     return body.garrisons?.length?body.garrisons:body.ground?[{color:body.color,units:body.ground}]:[];
   }
+  const markers=body=>typeof body.active==="boolean"?CampaignAtlas.markers(body):[];
   function caption(body){
     const troops=garrisons(body).reduce((n,g)=>n+g.units,0);
-    const names=[body.name];
+    const names=[body.name,...markers(body).map(m=>m.text)];
     if(troops)names.push(troops+(troops===1?" unit":" units")+" on the ground");
     for(const f of body.fleets||[])names.push(f.name+" · "+f.units+" aboard");
     return names.join("\n");
@@ -265,10 +266,45 @@ const CampaignMap=(()=>{
     if(extra)badges.push({n:"+"+extra,more:true});
     return badges;
   }
+  // A short salvo when an order is issued. A stationary impact point and
+  // the red strike symbol remain until the combat bonus is spent or lost.
+  function operations(ctx,p,impact){
+    const {body,x,y,r}=p;
+    if(!body.strike&&!body.convoys)return;
+    ctx.save();
+    if(body.convoys){
+      const route=r+5;
+      ctx.strokeStyle="#7acdff";ctx.lineWidth=1;
+      ctx.beginPath();ctx.arc(x,y,route,1.97,2.92);ctx.stroke();
+      for(let i=0;i<3;i++){
+        const a=2.13+i*.35;
+        circle(ctx,x+route*Math.cos(a),y+route*Math.sin(a),1+i*.52,"#acdeff","#0b1e34");
+      }
+    }
+    if(body.strike){
+      const t=impact?.id===body.id?clamp((performance.now()-impact.start)/820):1;
+      const markX=x-r*.18,markY=y+r*.24;
+      ctx.globalCompositeOperation="lighter";
+      bloom(ctx,markX,markY,r*(.46+1.25*Math.sin(t*Math.PI)),"#ff411a");
+      ctx.lineCap="round";
+      for(let i=0;i<3;i++){
+        const a=clamp((t-i*.12)*2.5);
+        if(!a)continue;
+        const px=markX+(i-1)*r*.24,py=markY+(i-1)*r*.14;
+        ctx.strokeStyle="rgba(255,119,72,"+(.82-.54*a)+")";
+        ctx.lineWidth=clamp(r*.05,1,2);
+        ctx.beginPath();ctx.moveTo(px,py);
+        ctx.lineTo(px+r*(1.32-a),py-r*(1.75-1.31*a));ctx.stroke();
+        circle(ctx,px,py,clamp(r*.06,1.3,2.6),"#ffad4d");
+      }
+    }
+    ctx.restore();
+  }
   function labels(ctx,points,center,sunRadius,w,h,selected,hover){
     const small=w<600||h<420,tight=small&&points.length>=9;
     const large=clamp(Math.round(Math.min(w,h)/55),14,18);
     const nameSize=tight?11:small?12:large,textSize=small?12:Math.min(16,large);
+    const glyph=small?14:nameSize+3,step=glyph+(small?4:6);
     const font=`650 ${nameSize}px Cinzel, Georgia, serif`;
     const count=`700 ${textSize}px Source, sans-serif`;
     const obstacles=[{x:0,y:h-62,w:186,h:62},
@@ -279,7 +315,8 @@ const CampaignMap=(()=>{
     }
     // Reserve the selected name first. Try all four cardinal directions and
     // diagonals before abbreviating a long label or omitting a crowded one.
-    const priority=p=>p.body.id===selected?3:p.body.id===hover?2:
+    const priority=p=>p.body.id===selected?4:p.body.id===hover?3:
+      p.body.strike||p.body.convoys||p.body.relic===true?2:
       p.body.fleets?.length||garrisons(p.body).length?1:0;
     const ordered=points.slice().sort((a,b)=>priority(b)-priority(a)||b.z-a.z);
     const result=[];
@@ -287,6 +324,16 @@ const CampaignMap=(()=>{
       const {x,y,body}=p,active=body.id===selected,hot=active||body.id===hover;
       if(x<0||y<0||x>w||y>h)continue;
       const badges=counters(body,active&&w>350?4:tight?2:small?3:4);
+      const marks=[];
+      for(const mark of markers(body)){
+        if(mark.key==="convoy")badges.push(mark);
+        else marks.push(mark);
+      }
+      // A lone site and a single counter can share the second line on
+      // phones, leaving the first line wide enough for the planet's name.
+      if(small&&marks.length===1&&badges.length===1&&marks[0].key===body.site)
+        badges.unshift({...marks.shift(),n:""});
+      const markWidth=marks.length*step;
       ctx.font=count;
       let badgeWidth=0;
       for(const b of badges){
@@ -299,10 +346,10 @@ const CampaignMap=(()=>{
       const name=Array.from(body.name);
       for(const limit of [hot?Math.min(w*.53,208):tight?68:small?96:168,54]){
         let title=body.name;
-        while(name.length>2&&ctx.measureText(title).width>limit){
+        while(name.length>2&&ctx.measureText(title).width>Math.max(36,limit-markWidth)){
           name.pop();title=name.join("")+"…";
         }
-        const width=Math.ceil(Math.max(ctx.measureText(title).width+14,badgeWidth+4));
+        const width=Math.ceil(Math.max(ctx.measureText(title).width+14+markWidth,badgeWidth+4));
         for(const [dx,dy] of [[0,1],[0,-1],[1,0],[-1,0],[1,1],[-1,1],[1,-1],[-1,-1]]){
           const d=dx&&dy?gap*.73:gap;
           const left=x+(width/2+d)*dx-width/2,top=y+(height/2+d)*dy-height/2;
@@ -317,11 +364,11 @@ const CampaignMap=(()=>{
       if(!hot&&best.cost>best.w*best.h*.85)continue;
       const b=best;
       obstacles.push(b);p.label=b;
-      result.push({b,badges,badgeWidth,hot,active,p});
+      result.push({b,badges,badgeWidth,hot,active,p,marks});
     }
     ctx.save();
     ctx.textAlign="center";ctx.textBaseline="middle";
-    for(const {b,badges,badgeWidth,hot,active,p} of result.reverse()){
+    for(const {b,badges,badgeWidth,hot,active,p,marks} of result.reverse()){
       const cx=b.x+b.w/2,cy=b.y+nameSize/2+5;
       const tx=clamp(p.x,b.x,b.x+b.w),ty=clamp(p.y,b.y,b.y+b.h);
       const dx=tx-p.x,dy=ty-p.y,d=Math.hypot(dx,dy);
@@ -336,13 +383,24 @@ const CampaignMap=(()=>{
         ctx.strokeStyle=active?"#dabb7a":"#ad9468";ctx.lineWidth=1;
         ctx.strokeRect(b.x+.5,b.y+.5,b.w-1,b.h-1);
       }
-      ctx.font=font;ctx.fillStyle=hot?"#ffdfa2":"#fff4d9";ctx.fillText(b.title,cx,cy);
+      ctx.font=font;ctx.fillStyle=hot?"#ffdfa2":"#fff4d9";
+      const site=marks.length>0&&marks[0].key===p.body.site;
+      const titleX=cx+(site?step:0)-marks.length*step/2;
+      ctx.fillText(b.title,titleX,cy);
+      const half=ctx.measureText(b.title).width/2;
+      let right=titleX+half+step/2;
+      for(const mark of marks){
+        const left=mark.key===p.body.site;
+        CampaignAtlas.draw(ctx,mark.key,left?titleX-half-step/2:right,cy,glyph,mark.color,mark.inactive);
+        if(!left)right+=step;
+      }
       let start=cx-(badgeWidth-7)/2;
       const base=b.y+b.h-textSize/2-5;
       ctx.font=count;
       for(const item of badges){
         const tint=item.color||"#d6c9a7";
-        if(item.ground){
+        if(item.key)CampaignAtlas.draw(ctx,item.key,start+6,base,15,tint,item.inactive);
+        else if(item.ground){
           ctx.fillStyle=tint;ctx.beginPath();ctx.moveTo(start,base-5);ctx.lineTo(start+11,base-5);
           ctx.lineTo(start+10,base+3);ctx.lineTo(start+5.5,base+6);ctx.lineTo(start+1,base+3);ctx.closePath();ctx.fill();
         }else if(!item.more)vessel(ctx,start+6,base,tint,.85);
@@ -369,7 +427,7 @@ const CampaignMap=(()=>{
     canvas.style.touchAction="none";canvas.style.cursor="grab";canvas.tabIndex=0;
     let w,h,dpr,model,points=[],skyImage,starfield,textures,hover,frame=0;
     let yaw,pitch,magnification,panX,panY,dragged=false,centered;
-    let flight;
+    let flight,impact;
     function travel(from,to,color){
       if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
       flight={from,to,color,start:performance.now()};
@@ -386,7 +444,11 @@ const CampaignMap=(()=>{
     reset();
     function update(next){
       if(!model||model.seed!==next.seed){
-        reset();
+        reset();impact=null;
+      }else{
+        const target=next.worlds.find(w=>w.strike&&!model.worlds.some(old=>old.id===w.id&&old.strike));
+        if(target&&!matchMedia("(prefers-reduced-motion: reduce)").matches)
+          impact={id:target.id,start:performance.now()};
       }
       if(model?.selected!==next.selected)centered=null;
       model=next;
@@ -506,10 +568,14 @@ const CampaignMap=(()=>{
         if(!textures.has(key))textures.set(key,surface(model.seed+index*3547,body.type));
         planet(ctx,buffer,p,textures.get(key),scene,dpr);
         reticle(ctx,p,body.id===model.selected||model.destinations?.includes(body.id),body.id===hover);
+        operations(ctx,p,impact);
       }
       if(behind)light();
       for(const key of textures.keys())if(!used.has(key))textures.delete(key);
       labels(ctx,points,center,sunRadius,w,h,model.selected,hover);
+      if(impact){
+        if(performance.now()-impact.start<820)redraw();else impact=null;
+      }
       if(flight){
         const a=positions.get(flight.from),b=positions.get(flight.to);
         const time=clamp((performance.now()-flight.start)/940);
