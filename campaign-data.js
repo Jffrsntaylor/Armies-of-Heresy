@@ -97,6 +97,7 @@ const CampaignData=(()=>{
     if(!units.length)throw Error("Choose a roster with at least one deployable unit.");
     p.roster=roster;
     c.units=c.units.filter(u=>u.player!==p.id).concat(units);
+    if(c.mode==="defence"&&c.defender===p.id&&!garrison)garrisonCapital(c);
   }
   const place=(u,w,f=null)=>{u.world=w;u.fleet=f;};
   function pattern(c,style){
@@ -144,13 +145,33 @@ const CampaignData=(()=>{
       for(const f of c.fleets)if(f.player===p.id&&!exists(f.world))f.world=p.home;
       for(const u of c.units)if(u.player===p.id&&u.world&&!exists(u.world))place(u,p.home);
     }
+    if(c.mode==="defence"){
+      const defender=c.players.find(p=>p.id===c.defender);
+      if(defender&&(!exists(c.capital)||c.players.some(p=>p!==defender&&p.home===c.capital))){
+        c.capital=defender.home;
+        c.worlds.find(w=>w.id===c.capital).owner=c.defender;
+        garrisonCapital(c);
+      }
+    }
   }
   function addPlayer(db,c,r){
     const i=c.players.length;
-    const home=c.worlds.find(w=>!w.owner&&!c.players.some(p=>p.home===w.id))||
-      c.worlds.find(w=>!c.players.some(p=>p.home===w.id));
+    const available=c.worlds.filter(w=>!c.players.some(p=>p.home===w.id));
+    const home=available.find(w=>!w.owner&&w.id!==c.capital)||available.find(w=>w.id!==c.capital)||available[0];
+    if(!home)throw Error("Add a world before adding another commander.");
+    if(c.mode==="defence"&&home.id===c.capital){
+      c.capital=c.players.find(p=>p.id===c.defender).home;
+      c.worlds.find(w=>w.id===c.capital).owner=c.defender;
+      garrisonCapital(c);
+    }
     const p={id:"p"+i,color:palette[i],name:r.name.trim().slice(0,160)||"Commander "+(i+1),home:home.id};
-    c.fleets.push(fleet(p,0));muster(db,c,p,r);
+    const first=fleet(p,0);
+    if(c.mode==="boarding")first.world=c.worlds[1].id;
+    if(c.mode==="defence"){
+      const lanes=approaches(c,c.capital);
+      if(lanes.length)first.world=lanes[(i-1)%lanes.length];
+    }
+    c.fleets.push(first);muster(db,c,p,r);
     c.players.push(p);home.owner=p.id;
     return p;
   }
@@ -166,6 +187,46 @@ const CampaignData=(()=>{
     });
     if(hot)c.worlds[1].owner=c.players[1].id;
   }
+  function garrisonCapital(c){
+    const units=c.units.filter(u=>u.player===c.defender&&!u.omitted);
+    for(const u of units)place(u,c.capital);
+    if(units.length>1){
+      const crew=units.find(u=>/veteran squad|tactical squad|men-at-arms/i.test(u.name))||units[1];
+      place(crew,null,c.fleets.find(f=>f.player===c.defender).id);
+    }
+  }
+  const approaches=(c,id)=>c.links.filter(edge=>edge.includes(id)).map(([a,b])=>a===id?b:a);
+  // Reposition a draft for a new objective without touching its map, roster
+  // choices, unit identities, fleet ratings or the player's turn limits.
+  function setMode(c,mode,defenderId=c.players[0].id,capitalId){
+    if(!["conquest","defence","boarding"].includes(mode))throw Error("Choose a campaign mode.");
+    const defender=c.players.find(p=>p.id===defenderId);
+    const capital=capitalId??defender?.home;
+    if(mode==="defence"){
+      if(!defender||!c.worlds.some(w=>w.id===capital))throw Error("Choose a defender and a capital.");
+      if(c.players.some(p=>p!==defender&&p.home===capital))
+        throw Error("Choose a capital outside the invading players’ home worlds.");
+    }
+    c.mode=mode;delete c.defender;delete c.capital;
+    for(const w of c.worlds)w.owner=c.players.find(p=>p.home===w.id)?.id||null;
+    deploy(c,mode==="conquest");
+    if(mode==="conquest")return "w1";
+    if(mode==="boarding"){
+      const rendezvous=c.worlds[1].id;
+      for(const f of c.fleets)f.world=rendezvous;
+      return rendezvous;
+    }
+    c.defender=defender.id;c.capital=capital;
+    for(const w of c.worlds)w.owner??=defender.id;
+    const lanes=approaches(c,capital);
+    let index=0;
+    for(const f of c.fleets){
+      if(f.player===c.defender)f.world=capital;
+      else if(lanes.length)f.world=lanes[index++%lanes.length];
+    }
+    garrisonCapital(c);
+    return capital;
+  }
   function preset(db,game,current=null,hot=true){
     const c={game,name:game==="tow"?"The Shattered Realms":"The Vesper Front",star:"gold",seed:451,
       roundLimit:6,target:15,actions:5,bonus:2,attrition:true,worlds:[],players:[],fleets:[],units:[]};
@@ -178,6 +239,6 @@ const CampaignData=(()=>{
     deploy(c,hot);
     return c;
   }
-  return {types,starter,cleanRoster,muster,fleet,place,resize,pattern,arrange,addPlayer,deploy,preset};
+  return {types,starter,cleanRoster,muster,fleet,place,resize,pattern,arrange,addPlayer,deploy,setMode,preset};
 })();
 if(typeof module!=="undefined")module.exports=CampaignData;

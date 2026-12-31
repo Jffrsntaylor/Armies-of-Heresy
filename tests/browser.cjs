@@ -162,6 +162,7 @@ async function run(){
       await require("./army-tools.cjs")(page);
       await require("./campaign-battle.cjs")(page);
       await require("./campaign.cjs")(page);
+      await require("./modes-browser.cjs")(page);
     }
     assert.deepEqual(errors,[]);
     console.log("Browser checks passed");

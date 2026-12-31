@@ -35,6 +35,8 @@ const Campaign=(()=>{
   const help=t=>'<p class="cp-callout">'+esc(t)+'</p>';
   const check=(label,name,value,on)=>`<label class="cp-check"><input type="checkbox" name="${name}" value="${esc(value)}"${attr(on,"checked")}>${esc(label)}</label>`;
   const fail=t=>{throw Error(t);};
+  const M=CampaignModes.create({flag,button,option,choices,select,num,pair,msg,help,team,check,sum,prompt,applyOrder,launch:e=>{requireTurn();encounter=e;launchBattle();}});
+  const conquest=()=>!s.mode||s.mode==="conquest";
 
   function prompt(title,body,label,submit){
     box.innerHTML=`<form><div class="bar"><h2 id="cp-dialog-title">${esc(title)}</h2>${tool("dismiss","Close","close")}</div>
@@ -125,27 +127,187 @@ const Campaign=(()=>{
       if(available.size)fail("The campaign is missing units.");
     }
     const e=data.encounter;
-    if(e){
+    if(e?.type==="board"){
+      if(!M.valid(candidate,e))fail("Cannot restore this boarding action.");
+    }else if(e){
       if(!candidate.worlds.some(w=>w.id===e.world)||!candidate.players.some(p=>p.id===e.enemy)||
         S.error(candidate,{type:"ground",world:e.world,enemy:e.enemy})||!Battle.validCampaign(battleOptions(candidate,e)))
         fail("Cannot restore this engagement.");
     }
   }
-  function restore(data,key){
+  // A room uses a separate device binding. Neither invitations nor seat
+  // credentials belong in the campaign, its export, or its journal.
+  let live=null,connecting=false,receiving=false;
+  const currentSeat=()=>s.players.findIndex(p=>p.id===s.turn);
+  function canEdit(){
+    if(!live)return true;
+    const a=live.info(),i=currentSeat();
+    return a.online&&a.write&&(a.seat===i||a.owner&&!a.taken[i]);
+  }
+  function requireTurn(){
+    if(!canEdit())fail(live.info().online?"Wait for your turn to issue orders.":"Reconnect to issue orders.");
+  }
+  function commit(){
+    saveCampaign();
+    if(live&&!receiving)live.publish(pack());
+  }
+  function stopLive(){
+    live?.stop();live=null;
+  }
+  function beforeSwitch(){
+    if(live?.info().sending)fail("Wait for this order to reach the room. You can still export a local copy.");
+  }
+  window.addEventListener("beforeunload",e=>{
+    if(live?.info().sending){e.preventDefault();e.returnValue=true;}
+  });
+  function roomStatus(){
+    const bar=$("#cp-live");
+    if(!bar)return;
+    bar.hidden=!live;
+    if(!live)return;
+    const a=live.info(),mine=s.players[a.seat];
+    const status=!a.online?"Reconnecting…":a.sending?"Saving…":"Live";
+    const next=s.winner?"Campaign complete":canEdit()?(mine?.id===s.turn?"Your turn":"Covering "+player(s.turn).name):player(s.turn).name+" in command";
+    bar.dataset.online=String(a.online);
+    bar.textContent=[status,mine?(a.owner?"Host · ":"")+mine.name:"Watching",next].join("  ·  ");
+  }
+  function refreshAccess(){
+    if(!canEdit())plot=null;
+    if(live.info().online&&!canEdit())leaveDisplacedBattle();
+    if(active())paint();
+    if(box.open&&$("#cp-invite"))showRoom();
+  }
+  function leaveDisplacedBattle(){
+    // A seat can be handed over by the host while an old tab is asleep.
+    // Leave its battle without re-submitting the displaced counters.
+    if(!Battle.active())return;
+    receiving=true;
+    try{modal.close();Battle.handle("leave");}finally{receiving=false;}
+  }
+  function receive(data){
+    const previous=s;
+    leaveDisplacedBattle();
+    const sharing=box.open&&$("#cp-invite");
+    if(box.open&&!sharing&&box.querySelector("button[type=submit]"))box.close();
+    s=data.state;encounter=data.encounter||null;plot=null;past=[];future=[];
+    if(!world(selected)||previous.turn!==s.turn&&canEdit())
+      selected=world(data.selected)?.id||player(s.turn).home;
+    saveCampaign();paint();
+    if(sharing)showRoom();
+    const moved=s.fleets.find(f=>previous.fleets.some(old=>old.id===f.id&&f.world!==old.world));
+    if(moved)map?.travel?.(previous.fleets.find(f=>f.id===moved.id).world,moved.world,player(moved.player).color);
+  }
+  function closedRoom(message){
+    stopLive();
+    try{CampaignLive.bind(id,null);}catch{}
+    if(Battle.active()){modal.close();Battle.handle("leave");}
+    box.close();paint();
+    prompt("Live play ended",help(message)+msg("Your copy is now local. Continue here or export a backup.")+button("dismiss","Return to map","back","",primary));
+  }
+  function startSharing(){
+    if(live){showRoom();return;}
+    prompt("Invite friends",flag("Live campaign","share")+
+      msg("Anyone with your link can watch, read the campaign journal and take an open army. Only share it with people you trust.")+
+      select("Your army","seat",s.players.map((p,i)=>option(i,p.name,currentSeat())).join(""))+
+      help("Campaign armies, names, orders, notes and battle counters are encrypted on this device before upload. Your books stay here.")+
+      msg("You can play unclaimed armies. Only the active commander enters orders and both sides’ battle results. Strategic undo is off in live rooms. Rooms expire after 30 days without a saved order."),
+      "Create live room",v=>connectRoom(CampaignLive.invite(),+v.seat));
+  }
+  async function connectRoom(code,seat){
+    if(connecting)return;
+    beforeSwitch();
+    const creating=seat!==undefined;
+    connecting=true;
+    prompt(creating?"Creating room":"Joining room",msg("Connecting to the live campaign…"));
+    box.querySelector("button").hidden=true;
+    let connection;
+    try{
+      connection=CampaignLive.connect(code,{validate,receive,access:refreshAccess,status:roomStatus,warn:notice,closed:closedRoom});
+      const data=await connection.start(creating?pack():null,seat);
+      const key=creating?id:CampaignLive.local(code)||uid();
+      CampaignLive.bind(key,code);
+      stopLive();live=connection;
+      if(!creating)restore(data,key,true);
+      past=[];future=[];
+      saveCampaign();hideHits();mount();
+      if(creating||live.info().seat<0)showRoom();
+    }catch(err){
+      connection?.stop();
+      if(live===connection)live=null;
+      const key=CampaignLive.valid(code)&&CampaignLive.local(code);
+      const copy=key&&allSaves().find(([k])=>k===key);
+      if(err.kind==="closed"&&key)try{CampaignLive.bind(key,null);}catch{}
+      prompt("Room unavailable",help(err.message)+
+        (copy?button("local-copy","Open a separate local copy","folder",key,"cp-wide"):"")+
+        button("dismiss","Go back"),err.kind==="network"?"Retry":"",()=>connectRoom(code,seat));
+    }finally{connecting=false;}
+  }
+  box.addEventListener("cancel",e=>{if(connecting)e.preventDefault();});
+  function showRoom(){
+    if(!live)return;
+    const a=live.info(),link=CampaignLive.link(game,a.code);
+    const seats=s.players.map((p,i)=>{
+      const mine=a.seat===i,taken=a.taken[i],locked=!!encounter&&currentSeat()===i;
+      let act="";
+      if(taken&&mine!==a.owner)act=button("release",mine?"Leave army":"Free seat","",i);
+      if(!taken&&a.seat<0&&!locked)act=button("claim","Command","flag",i,"primary");
+      const state=mine?a.owner?"You · Host":"You":taken?"Taken":locked?"In battle":"Open";
+      return `<div class="cp-line cp-seat"><div><b>${team(p)}</b><small>${state}</small></div>${act}</div>`;
+    }).join("");
+    prompt("Live room",flag(s.name,"orbit")+
+      `<label>Private invitation<input id="cp-invite" value="${esc(link)}" readonly></label>`+
+      actionBar(button("copy-invite","Copy link","copy","","primary"),navigator.share?button("send-invite","Share…","share"):"")+
+      msg("Anyone with this link can watch and claim an open army. Your seat stays in this browser.")+
+      seats+help(a.owner?"You can play for unclaimed armies. Free a seat to hand it to another device.":a.seat<0?"Choose an open army or watch the battle.":"You issue orders on your turn. Leave your army to switch devices.")+
+      button("dismiss",a.seat<0?"Watch campaign":"Return to map","back","",primary)+
+      (a.owner?button("close-room","Close room for everyone","","","cp-wide"):"")+
+      msg("Rooms expire after 30 days without an update. Export a campaign file for an offline backup."));
+    $("#cp-invite").onclick=e=>e.target.select();
+  }
+  async function shareLink(native){
+    const input=$("#cp-invite");
+    try{
+      if(native)await navigator.share({title:s.name,url:input.value});
+      else{
+        await navigator.clipboard.writeText(input.value);
+        $("#cp-error").textContent="Link copied. Send it to your players.";
+      }
+    }catch(e){
+      if(e.name==="AbortError")return;
+      input.focus();input.select();problem(Error("Copy the selected invitation link."));
+    }
+  }
+  async function manageRoom(op,key){
+    const room=live;
+    if(!room)return;
+    try{await room.manage(op,+key);}
+    catch(err){if(live===room)problem(err);}
+  }
+  function battleProgress(){
+    const b=encounter?.saved?.state;
+    if(!b)return "";
+    return msg("Round "+b.round+" · "+b.phase+" · "+b.score.own+" – "+b.score.enemy+" VP")+
+      (b.log?.length?msg(b.log.at(-1).text||""):"");
+  }
+  function restore(data,key,keepDraft=false){
     validate(data);
     id=key;s=data.state;encounter=data.encounter||null;
     selected=encounter?.world||(world(data.selected)?data.selected:player(s.turn).home);
     page=0;draft=false;past=[];future=[];unitFilter="all";
-    clearDraft();
+    if(!keepDraft)clearDraft();
   }
   function open(){
-    if(active()||Battle.active())return;
+    if(active()||Battle.active()||connecting)return;
+    const invite=CampaignLive.invitation();
+    if(invite!==null){connectRoom(invite);return;}
     let pending;
     try{pending=JSON.parse(sessionStorage.getItem(prefix+"setup."+game));}catch{}
     const latest=allSaves()[0];
     if(pending?.s?.game===game){
       ({s,layout,routes,selected,commander,page}=pending);id=null;draft=true;encounter=null;past=[];future=[];
     }else if(latest){
+      const code=CampaignLive.saved(latest[0]);
+      if(code){connectRoom(code);return;}
       try{restore(latest[1],latest[0]);}catch{setup();notice("Saved campaign could not be loaded. Check its catalogue version.");}
     }else setup();
     hideHits();mount();
@@ -161,7 +323,7 @@ const Campaign=(()=>{
     document.body.classList.add("cp-open");
     root.hidden=false;
     root.className="";
-    root.innerHTML=`<div id="cp-head"></div><div id="cp-layout">
+    root.innerHTML=`<div id="cp-head"></div><div id="cp-live" role="status" hidden></div><div id="cp-layout">
       <div id="cp-atlas"><div id="cp-strip"></div>
         <div id="cp-chart">
           <canvas tabindex="0" aria-label="Interactive 3D system. Drag or use arrow keys to rotate. Use the planet list to select a world."></canvas>
@@ -182,13 +344,14 @@ const Campaign=(()=>{
     document.body.classList.remove("cp-open");document.title=army.name+" · Armies of Heresy";
   }
   function leave(){
-    saveCampaign();hide();session(false);$("#campaign-open").focus();
+    beforeSwitch();saveCampaign();stopLive();hide();session(false);$("#campaign-open").focus();
   }
   function library(){
     const saves=allSaves();
-    prompt("Campaigns",flag(games[game],"orbit")+msg("Saved on this device. Import a campaign file to play a copy here. Export to hand the turn to another device.")+
+    prompt("Campaigns",flag(games[game],"orbit")+msg(draft?"Begin a campaign to share it with friends.":"Live campaigns reconnect when opened. Export a file for a separate offline copy.")+
+      (draft?"":button("share-room",live?"Manage live room":"Invite friends","share","",primary))+
       saves.map(([k,d])=>`<div class="cp-save">
-        <button data-cp="load" data-v="${esc(k)}" type="button"><b>${esc(d.state.name)}</b>
+        <button data-cp="load" data-v="${esc(k)}" type="button"><b>${CampaignLive.saved(k)?"Live · ":""}${esc(d.state.name)}</b>
         <small>${d.state.winner?"Final":"Round "+esc(d.state.round)} · ${esc(d.state.worlds.length)} worlds · ${new Date(d.at).toLocaleDateString()}</small></button>
         ${tool("delete","Delete campaign","trash",k)}</div>`).join("")+
       (draft?"":button("export","Export current campaign","share","",primary)+button("chronicle","Download journal","scroll","","cp-wide"))+
@@ -200,7 +363,7 @@ const Campaign=(()=>{
     try{
       if(file.size>8_000_000)fail("Keep campaign files under 8 MB.");
       const data=JSON.parse(await file.text());
-      restore(data,uid());s.name=s.name.slice(0,148)+" (imported)";
+      beforeSwitch();restore(data,uid());stopLive();s.name=s.name.slice(0,148)+" (imported)";
       saveCampaign();mount();notice("Imported as a separate campaign.");
     }catch(err){problem(new Error("Could not import. "+(err instanceof SyntaxError||err instanceof TypeError?"Check the campaign file.":err.message)));}
     finally{$("#cp-import").value="";}
@@ -241,7 +404,8 @@ const Campaign=(()=>{
     document.title=s.name+" · Campaign";
     $("#cp-head").innerHTML=`${button("exit","Builder","back")}
       <div class="cp-title"><small>${esc(games[game])}</small><h2>${esc(s.name)}</h2></div>
-      <div class="cp-tools">${draft?"":tool("undo","Undo last order","undo","",!!encounter||!past.length)+tool("redo","Redo order","redo","",!!encounter||!future.length)}
+      <div class="cp-tools">${draft?"":`<button type="button" data-cp="share-room" title="Invite friends" aria-label="Invite friends">${icon("share")}<span>${live?"Live room":"Invite"}</span></button>`}
+      ${draft||live?"":tool("undo","Undo last order","undo","",!!encounter||!past.length)+tool("redo","Redo order","redo","",!!encounter||!future.length)}
       ${tool("help","Campaign rules","book")}<button type="button" data-cp="library" aria-label="Campaigns">${icon("folder")}<span>Campaigns</span></button></div>`;
     $("#cp-strip").innerHTML=plot?`<strong>${esc(fleet(plot).name)} · Choose a destination</strong>${button("cancel-move","Cancel","close")}`:draft?
       `${flag("System preview","orbit")}<span>${s.worlds.length} worlds · ${s.players.length} players</span>`:
@@ -252,7 +416,7 @@ const Campaign=(()=>{
   }
   function paint(reset=false){
     if(!active())return;
-    top();updateMap();
+    top();roomStatus();updateMap();
     const tabs=draft?["System","Worlds","Forces","Deploy"]:["Orders","Units","Standings","Journal"];
     $("#cp-tabs").innerHTML=tabs.map((t,i)=>`<button type="button" data-cp="page" data-v="${i}" aria-pressed="${i===page}">${t}</button>`).join("");
     const panel=$("#cp-panel"),scroll=panel.scrollTop;
@@ -260,7 +424,8 @@ const Campaign=(()=>{
     panel.scrollTop=reset?0:scroll;
     $("#cp-foot").innerHTML=plot?button("cancel-move","Cancel move","back","","cp-wide"):draft?
       (page<3?button("page",tabs[page+1],"next",page+1):button("page","Review","back",0))+button("start","Begin campaign","flag","","primary"):
-      encounter?button("resume","Resume ground battle","swords","",primary):
+      !canEdit()?button("share-room",live.info().seat<0?"Choose army or watch":"Live room","share","",primary):
+      encounter?button("resume","Resume battle","swords","",primary):
       s.winner?button("export","Export campaign","share","",primary):
       `<span>${s.ap?`${s.ap} order${s.ap===1?"":"s"} left`:"No orders left"}</span>${button("end","End turn","next","","primary")}`;
     if(reset)$("#cp-layout").scrollTop=0;
@@ -269,26 +434,19 @@ const Campaign=(()=>{
   // Setup stays editable until the first order. Roster snapshots retain
   // squad names, gear and costs even if the original army is later deleted.
   function systemView(){
-    return flag("Campaign setup","orbit")+field("Campaign name","name",s.name)+
+    return flag("Campaign setup","orbit")+M.setup(s)+field("Campaign name","name",s.name)+
       s.players.map(p=>`<button type="button" data-cp="force" data-v="${p.id}" class="cp-unit">${dot(p)}<span>${esc(p.name)}</span><strong>${sum(s.units.filter(u=>u.player===p.id&&!u.omitted))}</strong>${icon("edit")}</button>`).join("")+
       pair(num("Worlds","count",s.worlds.length,Math.max(3,s.players.length),12),menu("Star","star",["gold","blue","white","red"],s.star))+
       pair(menu("Layout","layout",["spiral","ring"],layout),menu("Routes","routes",["web","ring","hub","custom"],routes))+
       `<div class="cp-seed">${num("System seed","seed",s.seed,0,4294967295)}${button("roll","Generate","dice")}</div>`+
-      flag("Victory & orders","crown")+
-      pair(num("Round limit","roundLimit",s.roundLimit,1,100),num("VP target","target",s.target,0,99999))+
-      pair(num("Orders per turn","actions",s.actions,1,20),num("Orbital bonus","bonus",s.bonus,0,10))+
-      check("Carry losses between battles","attrition","on",s.attrition)+
-      msg("Players take turns on this device. Score held, unblocked worlds at round end. Set the target to 0 to play every round.")+
-      flag("Opening position","flag")+msg("Relief starts in contested orbit. Frontier starts each fleet at home. Changing the opening resets control and deployment.")+
-      actionBar(button("opening","Relief","swords","hot"),button("opening","Frontier","orbit","cold"))+
-      msg("Select Forces to change armies or add players. Use Deploy to assign individual units.");
+      M.settings(s);
   }
   function worldView(){
     const w=world(selected);
     return flag("Planet settings","orbit")+select("Edit planet","planet",choices(s.worlds,w.id))+
       field("World name","wname",w.name,38)+pair(menu("Terrain","type",D.types,w.type),
         select("Controlled by","owner",option("","Neutral",w.owner||"")+choices(s.players,w.owner)))+
-      pair(num("Victory points","value",w.value,0,20),num("Defence bonus","defence",w.defence,0,10))+
+      pair(conquest()?num("Victory points","value",w.value,0,20):"",num("Defence bonus","defence",w.defence,0,10))+
       msg("The owner adds defence to its ground score. Terrain changes the planet’s appearance.")+
       flag("Route network","ship")+
       s.worlds.filter(x=>x.id!==w.id).map(x=>check(x.name,"link",x.id,S.neighbors(s,w.id).includes(x.id))).join("")+
@@ -337,6 +495,7 @@ const Campaign=(()=>{
     if(!input.checkValidity()||!v&&input.required){notice("Please use a value within the indicated range.");paint();return;}
     switch(k){
       case "star":s.star=v;break;
+      case "mode":case "defender":case "capital":selected=M.change(s,k,v);break;
       case "name":s.name=v;break;
       case "roundLimit":case "target":case "actions":case "bonus":s[k]=+v;break;
       case "attrition":s.attrition=input.checked;break;
@@ -345,7 +504,7 @@ const Campaign=(()=>{
       case "routes":routes=v;if(v!=="custom")D.pattern(s,v);else page=1;break;
       case "count":
         if(routes==="custom")routes="web";
-        D.resize(s,+v,layout,routes);if(!world(selected))selected=s.worlds[0].id;break;
+        D.resize(s,+v,layout,routes);M.repair(s);if(!world(selected))selected=s.worlds[0].id;break;
       case "planet":selected=v;break;
       case "wname":w.name=v;break;
       case "type":w.type=v;break;
@@ -404,7 +563,7 @@ const Campaign=(()=>{
       case "remove-player":
         s.players.pop();s.units=s.units.filter(u=>u.player!==p.id);s.fleets=s.fleets.filter(f=>f.player!==p.id);
         for(const w of s.worlds)if(w.owner===p.id)w.owner=null;
-        commander=s.players[0].id;break;
+        commander=s.players[0].id;M.repair(s);break;
       case "add-fleet":s.fleets.push(D.fleet(p,s.fleets.filter(f=>f.player===p.id).length));break;
       case "remove-fleet":
         s.fleets=s.fleets.filter(f=>f.id!==key);
@@ -431,30 +590,30 @@ const Campaign=(()=>{
   };
   const strength=u=>u.remaining+"/"+u.max+(u.damage?" · Damaged":"");
   const pending=()=>`<div class="cp-alert">${flag("In progress","swords")}
-    <b>Battle for ${esc(world(encounter.world).name)}</b>
+    <b>${encounter.type==="board"?"Boarding "+esc(fleet(encounter.enemy).name):"Battle for "+esc(world(encounter.world).name)}</b>
     ${msg("Finish the engagement to issue more orders. The strategic map shows the deployment at its start.")}
-    ${button("resume","Resume battle","swords","",primary)}${button("abandon","Abandon engagement")}</div>`;
+    ${battleProgress()}${canEdit()?button("resume","Resume battle","swords","",primary)+button("abandon","Abandon engagement"):""}</div>`;
   function ordersView(){
     if(plot)return destinations(fleet(plot));
     const w=world(selected),p=player(s.turn);
     const fleets=onWorld(w.id),enemies=fleets.filter(f=>f.player!==p.id&&f.hull);
     const troops=s.units.filter(u=>u.world===w.id&&u.remaining);
     const local=troops.filter(u=>u.player===s.turn);
-    const readOnly=encounter||s.winner;
+    const readOnly=encounter||s.winner||!canEdit();
     const available=!!s.ap&&!readOnly;
     const orbit=S.orbit(s,w.id);
     const supplied=S.supplied(s,w.id,p.id);
     const blocked=w.owner&&fleets.some(f=>f.hull&&f.player!==w.owner);
-    let html=(encounter?pending():"")+
+    let html=(encounter?pending():"")+M.objective(s)+
       (s.winner?`<div class="cp-alert">${flag("Campaign complete","crown")}${outcome()}${button("page","Final standings","flag","2")}</div>`:"")+
-      `<div class="cp-sector">${flag(cap(w.type)+" world · "+w.value+" VP","orbit")}
+      `<div class="cp-sector">${flag(cap(w.type)+" world"+(conquest()?" · "+w.value+" VP":""),"orbit")}
         <h2>${esc(w.name)}</h2>
         <div>Surface <strong>${team(player(w.owner))}${w.defence?" · +"+w.defence+" defence":""}</strong></div>
         <div>Orbit <strong>${orbitLabel(w.id)}</strong></div>
         <div>Supply <strong>${supplied?"Connected":p.home===w.id?"Home reserves":"Out of supply"}</strong></div></div>`;
     if(!readOnly){
       if(!s.ap)html+=help("No orders left. End your turn to pass command.");
-      else if(enemies.length)html+=help("Hostile ships block landings and embarkation."+(blocked?" The blockade also stops this world scoring.":"")+
+      else if(enemies.length)html+=help("Hostile ships block landings and embarkation."+(blocked&&conquest()?" The blockade also stops this world scoring.":"")+
         (orbit==="contested"?" Win the space battle to clear orbit.":" Move a fleet here to challenge them."));
       else if(orbit===p.id)html+=help("Orbit secured. Land troops or embark reinforcements."+(s.bonus?" Add "+s.bonus+" VP to your ground score.":""));
       else if(!local.length)html+=msg("Select a friendly fleet on the map or under Units. Move it here along a route.");
@@ -468,6 +627,7 @@ const Campaign=(()=>{
       if(own&&!readOnly){
         if(f.hull){
           for(const enemy of enemies)actions.push(button("duel","Engage "+enemy.name,"swords",f.id+":"+enemy.id,primary,!available));
+          for(const enemy of enemies)actions.push(M.button(s,f,enemy,available));
           if(cargo.length)actions.push(button("land","Land troops","down",f.id,enemies.length?"":"primary",!available||enemies.length));
           if(local.length)actions.push(button("embark","Embark","up",f.id,"",!available||enemies.length));
           actions.push(button("move","Move","ship",f.id,"",!available));
@@ -512,6 +672,7 @@ const Campaign=(()=>{
       }).join("");
   }
   function scoresView(){
+    if(!conquest())return M.standings(s);
     return flag(s.winner?"Final standings":"Campaign standings","crown")+
       msg("Most VP after "+s.roundLimit+" rounds"+(s.target?" or when anyone reaches "+s.target+" VP":"")+". Scoring takes place after all players act.")+
       [...s.players].sort((a,b)=>b.score-a.score).map(p=>{
@@ -525,7 +686,7 @@ const Campaign=(()=>{
       flag("Operation","flag")+msg(s.actions+" orders per turn · +"+s.bonus+" orbital support · "+(s.attrition?"Persistent losses":"Losses restored after battle"));
   }
   function logView(){
-    return actionBar(button("note","Add note","edit"),button("chronicle","Save journal","share"))+
+    return actionBar(canEdit()?button("note","Add note","edit"):"",button("chronicle","Save journal","share"))+
       [...s.log].reverse().map(e=>`<div class="cp-log"><small>Round ${e.round} · ${team(player(e.player))}</small><p>${esc(e.text)}</p></div>`).join("");
   }
   function inspect(u){
@@ -533,40 +694,42 @@ const Campaign=(()=>{
     const e=entries.find(x=>x.id===u.source);
     const reason=S.error(s,{type:"replace",unit:u.id});
     const damaged=u.damage||u.remaining<u.max;
-    const repair=damaged&&!encounter&&!s.winner&&u.player===s.turn;
+    const repair=damaged&&!encounter&&!s.winner&&u.player===s.turn&&canEdit();
     prompt(u.name,flag(p.name,"shield")+`<h3>${esc(e.label)} · ${fmt(u.points)} pts</h3>`+
       msg(strength(u)+" · "+world(located(u)).name+" · "+(u.fleet?"Aboard "+fleet(u.fleet).name:"On the surface"))+
-      msg((u.battles||0)+" ground engagements · "+(u.wins||0)+" victories")+
+      msg((u.battles||0)+" engagements · "+(u.wins||0)+" victories")+
       (u.damage?msg(Object.values(u.damage.damage).reduce((a,b)=>a+b,0)+" damage recorded. "+u.damage.status.join(" · ")):"")+
       (repair?button("replace","Restore unit · 1 AP","plus",u.id,primary,reason)+(reason?msg(reason):""):"")+
       flag("Fielded equipment","scroll")+
       msg(e.stats.map(x=>x.count+"× "+x.name).join(" · "))+
       msg([...e.weapons.map(x=>x.count+"× "+x.name),...e.gear].join(" · "))+
-      actionBar(button("go","Locate on map","aim",located(u)),!encounter&&!s.winner?button("rename","Rename","edit",u.id):""));
+      actionBar(button("go","Locate on map","aim",located(u)),canEdit()&&!encounter&&!s.winner?button("rename","Rename","edit",u.id):""));
   }
   function guide(){
-    prompt("Campaign rules",flag("Local tabletop play","book")+
-      help("These are original campaign rules for 2–4 players. Share a screen or pass the campaign file. Choose each side’s orders together.")+
+    prompt("Campaign rules",flag("Tabletop play · 2–4 players","book")+
+      help("Original campaign rules. Share a screen or begin a campaign and choose Invite. In a live room the active commander enters both sides’ dice and results. Other players can follow along from the map.")+
       `<h3>1 · Secure orbit</h3>${msg("Each action point (AP) buys one order. Move one route or engage an enemy fleet at the same world. Broadside beats screen, screen beats intercept and intercept beats broadside.")}
       ${msg("Roll D6 plus twice attack for broadside, twice armour for screen, or attack plus armour for intercept. Add 2 for the winning tactic. A tie damages both ships. The loser takes 1 damage, or 2 when beaten by 3 or more, and retreats. Disabled fleets return home with their cargo.")}
       <h3>2 · Land and fight</h3>${msg("Hostile ships stop transfers and scoring. Select Land troops to disembark one or more units. On an empty world this claims it. Against a garrison, fight on the tabletop using Battle Mode or enter a result.")}
       ${msg("Sole control of orbit adds "+s.bonus+" to ground VP. The world’s owner adds defence. A wiped force loses even with a better score. Ties hold. Defeated survivors evacuate to a friendly fleet.")}
       <h3>3 · Recover and score</h3>${msg("Repair ships and replace losses at home or along an unbroken route of friendly worlds free of hostile fleets. Eliminated units can be restored at home under Units.")}
-      ${msg("Score each held world with no enemy forces after the last player’s turn. Highest VP at round "+s.roundLimit+(s.target?" or at the first round end with "+s.target+" VP reached":"")+" wins.")}
+      ${M.rules(s)}
       <h3>Chart key</h3>${msg("Colours mark players. Shields count surface units and ships count units aboard. Tap a world, drag to orbit, pinch to pan or zoom. On a keyboard use arrows, Home and the planet list.")}
-      ${msg("Progress saves to this browser. Campaigns exports a file to move between devices. Undo and redo last for this session.")}`);
+      ${msg("Progress saves to this browser. Use Campaigns to export a copy. Strategic undo and redo are available in local play.")}`);
   }
   function checkpoint(next,focus=selected){
-    past.push({s,selected});if(past.length>30)past.shift();future=[];
+    requireTurn();
+    if(!live)past.push({s,selected});if(past.length>30)past.shift();future=[];
     selected=focus;s=next;
-    saveCampaign();
+    commit();
   }
   function history(from,to){
-    if(encounter||!from.length)return;
+    if(live||encounter||!from.length)return;
     to.push({s,selected});({s,selected}=from.pop());
     plot=null;page=0;saveCampaign();paint(true);
   }
   function applyOrder(a){
+    requireTurn();
     const next=S.apply(s,a);
     const from=selected;
     plot=null;
@@ -574,12 +737,12 @@ const Campaign=(()=>{
     let focus=selected;
     if(a.type==="move")focus=a.to;
     if(justEnded&&!next.winner)focus=next.fleets.find(f=>f.player===next.turn&&f.hull)?.world||player(next.turn).home;
-    if(a.type==="ground"){
-      const b=S.ground(s,a.world,a.enemy);
+    if(a.type==="ground"||a.type==="board"){
+      const b=a.type==="board"?S.board(s,a):S.ground(s,a.world,a.enemy);
       for(const group of [b.own,b.enemy]){
-        const living=group.some(u=>(a.losses.find(l=>l.id===u.id)?.remaining??u.remaining)>0);
+        const living=group.some(u=>(a.losses?.find(l=>l.id===u.id)?.remaining??u.remaining)>0);
         const other=group===b.own?b.enemy:b.own;
-        const enemyLives=other.some(u=>(a.losses.find(l=>l.id===u.id)?.remaining??u.remaining)>0);
+        const enemyLives=other.some(u=>(a.losses?.find(l=>l.id===u.id)?.remaining??u.remaining)>0);
         const lead=a.own+b.ownBonus-a.other-b.enemyBonus;
         const win=living&&(!enemyLives||(group===b.own?lead>0:lead<0));
         const ids=new Set(group.map(u=>u.id));
@@ -593,9 +756,9 @@ const Campaign=(()=>{
     checkpoint(next,focus);page=s.winner?2:0;
     box.close();paint(true);
     if(a.type==="move")map.travel?.(from,a.to,player(s.turn).color);
-    if(["space","ground"].includes(a.type)){
+    if(["space","ground","board"].includes(a.type)){
       const w=world(selected);
-      prompt(a.type==="space"?"After the salvo":"Ground result",
+      prompt(a.type==="space"?"After the salvo":a.type==="board"?"Boarding result":"Ground result",
         flag(w.name,a.type==="space"?"ship":"flag")+help(s.log.at(-1).text)+
         `<p>Orbit · ${orbitLabel(w.id)}</p><p>Surface · ${team(player(w.owner))}</p>`+
         msg(S.orbit(s,w.id)===s.turn?"You control orbit. Landing is open and you have +"+s.bonus+" ground VP.":
@@ -608,7 +771,7 @@ const Campaign=(()=>{
     const options=S.neighbors(s,f.world).map(world);
     return flag("One route · 1 AP","ship")+"<h2>"+esc(f.name)+"</h2>"+help("Tap a linked world on the map to preview a jump, or move directly using the list. Embarked units travel with the fleet.")+
       options.map(w=>`<button type="button" class="cp-unit" data-cp="travel" data-v="${f.id}:${w.id}">
-        ${dot(player(w.owner))}<span><b>${esc(w.name)} · ${w.value} VP</b><small>Orbit · ${orbitLabel(w.id)}</small></span>${icon("next")}</button>`).join("");
+        ${dot(player(w.owner))}<span><b>${esc(w.name)}${conquest()?" · "+w.value+" VP":""}</b><small>Orbit · ${orbitLabel(w.id)}</small></span>${icon("next")}</button>`).join("");
   }
   function transfer(f,landing){
     const units=s.units.filter(u=>u.remaining&&u.player===s.turn&&(landing?u.fleet===f.id:u.world===f.world));
@@ -657,6 +820,7 @@ const Campaign=(()=>{
     form.onchange=preview;preview();
   }
   function battleOptions(state,e){
+    if(e.type==="board")return M.options(state,e);
     const b=S.ground(state,e.world,e.enemy),w=state.worlds.find(w=>w.id===e.world);
     const p=state.players.find(p=>p.id===state.turn),enemy=state.players.find(p=>p.id===e.enemy);
     const orbit=S.orbit(state,e.world),owner=state.players.find(p=>p.id===orbit);
@@ -678,18 +842,21 @@ const Campaign=(()=>{
       help(opts.briefing)+msg("Track your deployed units in Battle Mode. Record enemy survivors when you finish, or enter both sides’ results here.")+
       select("First turn","first",option("own",player(s.turn).name,"own")+option("enemy",player(enemy).name,"own"))+
       button("manual","Enter tabletop result","edit",enemy,"cp-wide"),"Start Battle Mode",v=>{
+        requireTurn();
         encounter={world:selected,enemy,first:v.first,saved:null};
         launchBattle();
       });
   }
   function launchBattle(){
+    requireTurn();
     const opts=battleOptions(s,encounter);
     if(!Battle.validCampaign(opts))fail("Deployment could not be restored. Check your campaign file.");
     hide();saveCampaign();
-    const ok=Battle.startCampaign(opts,progress=>{encounter.saved=progress;saveCampaign();},result=>{
+    const ok=Battle.startCampaign(opts,progress=>{if(!receiving){encounter.saved=progress;commit();}},result=>{
       selected=encounter.world;page=0;
       mount();
-      if(result)resolveGround(encounter.enemy,result);
+      if(result&&encounter.type==="board")M.resolve(s,encounter,result);
+      else if(result)resolveGround(encounter.enemy,result);
     });
     if(!ok){mount();notice("Unable to open battle. Return to the campaign to retry.");}
   }
@@ -724,7 +891,15 @@ const Campaign=(()=>{
   }
 
   function handle(action,key){
+    if(connecting)return;
+    if(["move","travel","toggle-units","duel","land","embark","repair","replace","ground","board","manual","end","resume","abandon","note","rename"].includes(action))requireTurn();
     switch(action){
+      case "share-room":startSharing();break;
+      case "copy-invite":shareLink(false);break;
+      case "send-invite":shareLink(true);break;
+      case "claim":case "release":manageRoom(action,key);break;
+      case "close-room":
+        prompt("Close live room?",msg("Delete the shared map and disable the invitation for everyone. Each player keeps their last local copy."),"Close room",()=>manageRoom("close"));break;
       case "in":map.zoom(1.3);break;
       case "out":map.zoom(1/1.3);break;
       case "fit":map.reset();break;
@@ -742,14 +917,21 @@ const Campaign=(()=>{
       case "exit":leave();break;
       case "dismiss":box.close();break;
       case "library":library();break;
-      case "new":setup();mount();break;
-      case "load":{
+      case "new":beforeSwitch();stopLive();setup();mount();break;
+      case "local-copy":case "load":{
+        beforeSwitch();
         const saved=allSaves().find(([k])=>k===key);
         if(!saved)fail("Campaign no longer available.");
-        restore(saved[1],key);saveCampaign();mount();break;
+        const code=CampaignLive.saved(key);
+        if(action==="load"&&code){connectRoom(code);break;}
+        restore(saved[1],action==="load"?key:uid());stopLive();
+        if(action==="local-copy")s.name=s.name.slice(0,148)+" (offline)";
+        saveCampaign();mount();break;
       }
       case "delete":
-        prompt("Delete campaign?",msg("This removes the saved campaign from this device. Export a copy first to keep it."),"Delete",()=>{
+        prompt("Delete campaign?",msg("This removes the save on this device. Save your invitation or export a backup first. Live rooms stay open until the host closes them or they expire."),"Delete",()=>{
+          if(id===key){beforeSwitch();stopLive();}
+          if(CampaignLive.saved(key))CampaignLive.bind(key,null);
           try{localStorage.removeItem(prefix+key);}catch{}
           memory.delete(key);
           if(id===key){setup();mount();}
@@ -794,19 +976,21 @@ const Campaign=(()=>{
       case "repair":applyOrder({type:"repair",fleet:key});break;
       case "replace":applyOrder({type:"replace",unit:key});break;
       case "ground":ground(key);break;
+      case "board":M.board(s,key);break;
       case "manual":resolveGround(key);break;
       case "resume":launchBattle();break;
       case "abandon":
-        prompt("Abandon engagement?",msg("Discard this ground battle’s counters and restore the original deployment. No orders will be spent."),"Abandon",()=>{
-          encounter=null;box.close();saveCampaign();paint(true);
+        prompt("Abandon engagement?",msg("Discard the battle counters and restore the original deployment. No orders will be spent."),"Abandon",()=>{
+          requireTurn();encounter=null;box.close();commit();paint(true);
         });break;
       case "end":{
         const last=s.players.at(-1).id===s.turn;
         const after=s.players[(s.players.indexOf(player(s.turn))+1)%s.players.length];
         prompt(last?"Complete round "+s.round+"?":"Pass command?",
           flag(player(s.turn).name,"flag")+msg(s.ap+" unused orders will expire.")+
-          (last?s.players.map(p=>`<div class="cp-line"><b>${team(p)}</b><strong>+${S.income(s,p.id)} VP</strong></div>`).join(""):"")+
-          msg(last?"Score unblocked worlds. The campaign ends at the round limit or victory target.":"Next to act · "+after.name),
+          (last&&!conquest()?M.objective(s):
+            (last?s.players.map(p=>`<div class="cp-line"><b>${team(p)}</b><strong>+${S.income(s,p.id)} VP</strong></div>`).join(""):"")+
+            msg(last?"Score unblocked worlds. The campaign ends at the round limit or victory target.":"Next to act · "+after.name)),
           "End turn",()=>applyOrder({type:"end"}));
         break;
       }

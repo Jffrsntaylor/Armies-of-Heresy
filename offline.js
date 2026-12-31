@@ -19,7 +19,9 @@ window.Offline=(()=>{
   });
   async function shellStatus(){
     if(!navigator.serviceWorker)return false;
-    const reg=await navigator.serviceWorker.register("./sw.js",{scope:"./",updateViaCache:"none"});
+    const release=document.querySelector('meta[name="app-release"]').content;
+    const reg=online()?await navigator.serviceWorker.register("./sw.js?v="+release,{scope:"./",updateViaCache:"none"}):
+      await navigator.serviceWorker.getRegistration(root.href);
     if(reg.scope!==root.href)throw Error("Unexpected worker scope");
     const {active}=await navigator.serviceWorker.ready;
     const channel=new MessageChannel();

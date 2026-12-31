@@ -1,0 +1,26 @@
+/* The encounter console follows the chart, including at phone widths. */
+.cm-intro,.cm-objective,.cm-plan,.cm-party{background:var(--glass);border:1px solid var(--rim)}
+.cm-intro{display:flex;gap:12px;align-items:center;padding:11px;font-size:15px}
+.cm-intro .icon{font-size:25px;color:var(--gold)}
+.cm-objective{padding:10px 12px;margin-bottom:12px;border-left:2px solid var(--gold);font-size:15px}
+.cm-objective .cp-kicker{letter-spacing:1px}
+.cm-objective button{width:100%;margin-top:8px}
+.cp-content button.cm-board{background:linear-gradient(115deg,#3f3421,#191c20);margin:0}
+.cm-reason{width:100%}
+.cm-plan svg{display:block;width:100%;cursor:pointer;color:#a1b5bd;background:radial-gradient(ellipse,#243849,#060d14)}
+.cm-plan [data-station]{stroke-width:1.25;fill:#0d151f}
+.cm-plan .cm-target{stroke:#ffe29d;stroke-width:2;fill:#93642b;filter:drop-shadow(0 0 3px #ffc753ab)}
+.cm-decks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
+.cm-decks label{position:relative;margin:0;cursor:pointer}
+.cm-decks label+label{border-left:1px solid var(--rim)}
+.cm-decks label input{position:absolute;inset:0;opacity:0;margin:0;cursor:pointer}
+.cm-decks span{display:flex;align-items:center;justify-content:center;min-height:44px;color:var(--subtle)}
+.cm-decks :checked+span{color:var(--glow);background:#9b62284f;box-shadow:inset 0 -2px var(--gold)}
+.cm-decks :focus-visible+span{outline:2px solid var(--gold);outline-offset:-2px}
+.cm-party{max-height:clamp(135px,24dvh,280px);padding:0 11px;overflow:auto}
+#cm-strength{color:var(--gold2);font-weight:650;font-size:15px}
+#cm-preview,#cm-effect{font-size:15px}
+@media(max-width:410px){
+  .cm-party .cp-check{font-size:14px}
+  .cm-objective,.cm-intro{font-size:14px}
+}

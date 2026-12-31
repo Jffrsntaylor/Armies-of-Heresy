@@ -72,7 +72,7 @@ function loadCatalogue(next) {
   }));
   return scripts.get(next);
 }
-async function switchGame(next, key=null) {
+async function switchGame(next, key=null, openCampaign=false) {
   const seq=++loadId;
   document.body.dataset.game=next;
   if(!window.catalogues[next]) {
@@ -95,7 +95,7 @@ async function switchGame(next, key=null) {
   $("#look").placeholder=Books.available()?"Search rules, units, book pages…":"Search rules, units, equipment…";
   const chosen=store.lists.find(a=>a.game===game && a.key===(key||store.current[game])) || store.lists.find(a=>a.game===game);
   if(!chosen) store.lists.push(example());
-  openRoster(chosen||store.lists.at(-1));
+  openRoster(chosen||store.lists.at(-1),openCampaign);
   document.body.classList.remove("loading");
   window.Offline?.start(game);
 }
@@ -116,7 +116,7 @@ function refreshDescriptions() {
   }
   if(!$("#hits").hidden)suggest();
 }
-function openRoster(r) {
+function openRoster(r,openCampaign=false) {
   army=r;
   Quick.reset();
   for(const u of army.units)Army.upgrade(db,u);
@@ -129,7 +129,7 @@ function openRoster(r) {
   $("#look").value=""; hideHits();
   setPanel(first?"roster":"catalogue"); save(); render();
   for(const area of $$(".scroll")) area.scrollTop=0;
-  Battle.reopen();
+  if(!openCampaign)Battle.reopen();
 }
 function clearSelection(){
   editor=lookup=preview=active=null;
@@ -858,7 +858,7 @@ function handle(action,b) {
   const u=getUnit(b.closest("[data-key]")?.dataset.key || active);
   switch(action) {
     case "cancel":modal.close();break;
-    case "campaign":Campaign.open();break;
+    case "campaign":modal.close();Campaign.open();break;
     case "checks":showChecks();break;
     case "issue":goToCheck(checks.issues[+b.dataset.index]);break;
     case "slot":goToCheck(checks.slots[+b.dataset.index]);break;
@@ -910,7 +910,7 @@ function handle(action,b) {
         save();library();
       });break;
     }
-    case "more":dialog("Army roster",menuButton("settings","edit","Roster settings")+menuButton("copy-list","copy","Duplicate roster")+menuButton("clear","trash","Clear units")+menuButton("about","info","Catalogue information"));break;
+    case "more":dialog("Army roster",menuButton("campaign","orbit","Campaign mode")+menuButton("settings","edit","Roster settings")+menuButton("copy-list","copy","Duplicate roster")+menuButton("clear","trash","Clear units")+menuButton("about","info","Catalogue information"));break;
     case "about":dialog("Catalogue information",`<p>${games[game]} · ${db.factions.length} armies</p><p>Imported from ${game==="fifth"?"Pres323 / WH40K5E-ImperialGuard":game==="hh"?"ColeyD123 / horus-heresy-2nd-edition":"davyalders / Warhammer-The-Old-World"} · ${esc(db.revision.slice(0,8))}</p><p>Points include default selections. Check conditional upgrades, detachment limits, allegiance and allies against your books. Use a custom item to adjust a cost.</p><p>Unofficial fan tool. No affiliation with Games Workshop.</p>`);break;
     case "copy-list":{
       const copy=structuredClone(army);copy.key=uid();copy.name+=" (copy)";store.lists.push(copy);
@@ -1063,7 +1063,7 @@ document.addEventListener("keydown",e=>{
 });
 const campaignGame=new URLSearchParams(location.search).get("campaign");
 const launchCampaign=Object.hasOwn(games,campaignGame);
-switchGame(launchCampaign?campaignGame:Object.hasOwn(games,store.game)?store.game:"hh").then(()=>{
+switchGame(launchCampaign?campaignGame:Object.hasOwn(games,store.game)?store.game:"hh",null,launchCampaign).then(()=>{
   if(!army)return;
   if(!launchCampaign){Campaign.reopen();return;}
   try{

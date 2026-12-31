@@ -135,10 +135,11 @@ const Battle=(()=>{
     try{setup=deployment(options);}catch{return false;}
     if(!setup)return false;
     const {list,baseline,ownBonus,enemyBonus}=setup;
-    const {roster,opponent,mission,briefing,forces,saved}=structuredClone(options);
+    const {roster,opponent,mission,briefing,forces,saved,boarding,stations}=structuredClone(options);
     const progress=saved||{state:{...structuredClone(baseline),layout:2,score:{own:0,enemy:0},objectives:[],log:[]}};
+    if(!saved&&boarding)progress.state.objectives=stations.map(label=>({label,owner:"neutral"}));
     campaign={onSave,onExit,forces,baseline};
-    enter({roster,opponent,mission,operation:{briefing,ownBonus,enemyBonus},...progress},list);
+    enter({roster,opponent,mission,operation:{briefing,ownBonus,enemyBonus,boarding},...progress},list);
     return true;
   }
   function campaignResult(){
@@ -150,6 +151,7 @@ const Battle=(()=>{
   }
   function groundScore(saved){
     const {score}=saved.state,{ownBonus,enemyBonus}=saved.operation;
+    if(saved.operation.boarding)return `Boarding total · ${score.own} – ${score.enemy} VP`;
     return `Ground total · ${score.own+ownBonus} – ${score.enemy+enemyBonus} VP`;
   }
   function setup(previous){
@@ -247,7 +249,7 @@ const Battle=(()=>{
     const steps=S.phases(game);
     const last=state.phase===steps.at(-1),next=steps[steps.indexOf(state.phase)+1];
     $("#mast").innerHTML=`<div class="battle-name">
-        <div class="edition"><i></i>${campaign?"Campaign · Ground battle":"Battle mode"}</div>
+        <div class="edition"><i></i>${match.operation?.boarding?"Boarding action":campaign?"Campaign · Ground battle":"Battle mode"}</div>
         <h1>${esc(match.roster.name)}</h1>
         <small>${campaign?esc(match.mission)+" · ":""}vs ${esc(match.opponent)}${!campaign&&match.mission?" · "+esc(match.mission):""}</small>
       </div>
@@ -293,7 +295,7 @@ const Battle=(()=>{
     const brief=op?`<section class="ground-brief">
       <div class="battle-heading">${icon("flag")}${esc(match.mission)}</div>
       <p>${esc(op.briefing)}</p>
-      <div>Bonuses · You +${op.ownBonus} / Opponent +${op.enemyBonus}</div>
+      ${op.boarding?"":`<div>Bonuses · You +${op.ownBonus} / Opponent +${op.enemyBonus}</div>`}
       <strong aria-live="polite">${groundScore(match)}</strong></section>`:"";
     $("#command-body").innerHTML=`${brief}<div class="battle-heading">${op?"Tabletop points":"Victory points"}</div>
       <div class="scores">${scores}</div>
@@ -545,9 +547,9 @@ const Battle=(()=>{
       `Victory points · ${s.score.own} – ${s.score.enemy}`];
     if(saved.operation){
       const {briefing,ownBonus,enemyBonus}=saved.operation;
-      lines.push(briefing,`Campaign bonuses · +${ownBonus} / +${enemyBonus}`,groundScore(saved));
+      lines.push(briefing,saved.operation.boarding?"Boarding action":`Campaign bonuses · +${ownBonus} / +${enemyBonus}`,groundScore(saved));
     }
-    lines.push(final?"Ground battle result":saved.finished?"Battle ended":"In progress","");
+    lines.push(final?(saved.operation.boarding?"Boarding result":"Ground battle result"):saved.finished?"Battle ended":"In progress","");
     for(const o of s.objectives)lines.push(o.label+" · "+players[o.owner]);
     lines.push("","Force remaining");
     for(const u of (match===saved?units:BattleUnits.build(db,roster,s))){
@@ -564,7 +566,7 @@ const Battle=(()=>{
     const final=!!campaign&&finish;
     const content=`<div class="report-actions">${btn("download","Save report","share",final?'data-final="yes"':"")}
       ${saved.finished&&army.units.length?btn("replace","New battle","swords"):""}</div>
-      ${finish?(campaign?"<p>Return the tabletop score and casualties to the campaign. Bonuses are applied there. Save the report now to keep a copy.</p>":
+      ${finish?(campaign?"<p>Return the tabletop score and casualties to the campaign. Save the report now to keep a copy.</p>":
          "<p>End play and keep the report until you start another battle with this roster.</p>"):""}
       <div class="report-text">${esc(reportText(saved,final))}</div>`;
     dialog(ending,content,finish?(campaign?"Return result":"End battle"):"Close",()=>{

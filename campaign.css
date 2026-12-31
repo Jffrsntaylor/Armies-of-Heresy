@@ -35,6 +35,17 @@ body.cp-open #toast{bottom:76px;pointer-events:none;width:max-content;max-height
 #cp-head{flex:none;padding:7px clamp(10px,1.5vw,32px);border-bottom:1px solid var(--brass);justify-content:space-between;gap:18px}
 #cp-head>button{color:var(--gold2);padding:6px 12px 6px 0;border-right:1px solid var(--rim)}
 .cp-title{flex:1;min-width:0}
+#cp-head [data-cp=share-room]{color:var(--glow);border:1px solid var(--rim);padding-inline:10px;gap:6px}
+#cp-live{flex:none;background:#102924;color:#c4f3dc;text-align:center;padding:7px 12px;border-bottom:1px solid #487767;font:600 14px/1.35 Source,sans-serif}
+#cp-live[data-online=false]{color:var(--glow);background:#412a19;border-color:var(--brass)}
+#cp-dialog .cp-seat{padding:9px 0;border-bottom:1px solid #68523399;gap:12px}
+#cp-dialog .cp-seat small{display:block;color:var(--subtle);margin:3px 0 0 18px}
+#cp-dialog .cp-seat button{flex:none}
+#cp-dialog #cp-invite{font-size:16px;user-select:all}
+@media(max-width:520px){
+  #cp-live{font-size:12px;padding:5px 9px}
+  #cp-head .cp-tools{gap:3px}
+}
 .cp-title h2,.cp-title small,#cp-strip strong{display:block;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .cp-title h2{color:#fff0cd;font-size:clamp(18px,1.7vw,29px)}
 .cp-title small,.cp-kicker{font:700 12px/1.45 Source,sans-serif;color:var(--gold);text-transform:uppercase;letter-spacing:1.9px}

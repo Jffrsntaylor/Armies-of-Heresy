@@ -13,7 +13,10 @@ from prepare import ROOT, SOURCES, catalogue, fetch, write_data
 
 BATTLE = ("battle.js", "battle.css", "battle-units.js", "battle-state.js", "battle-orders.js")
 CODEX = ("codex.js", "codex-layout.js", "codex.css", "codex-data.js", "codex-rules.js")
-CAMPAIGN = ("campaign.js", "campaign.css", "campaign-map.js", "campaign-state.js", "campaign-data.js")
+CAMPAIGN = (
+    "campaign.html", "campaign.js", "campaign.css", "campaign-map.js", "campaign-state.js",
+    "campaign-data.js", "campaign-live.js", "campaign-modes.js", "campaign-modes.css",
+)
 STATIC = (
     *CAMPAIGN,
     *BATTLE,
@@ -104,9 +107,12 @@ def build():
         html = html.replace("</head>", """  <link rel="manifest" href="manifest.webmanifest">
   <link rel="apple-touch-icon" href="assets/icon-180.png">
   <meta name="theme-color" content="#171719">
+  <meta name="app-release" content="__VERSION__">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="referrer" content="no-referrer">
 </head>""").replace('<script src="app.js">', '<script src="offline.js"></script>\n  <script src="app.js">')
+        # Hosts without worker support must also request matching code and styles.
+        html = re.sub(r'((?:src|href)="[\w./-]+\.(?:css|js))"', r'\1?v=__VERSION__"', html)
         (folder / "index.html").write_text(html, encoding="utf8")
         for game in SOURCES:
             upstream = fetch(game)
@@ -117,7 +123,12 @@ def build():
         digest = sha256(worker.encode())
         for path in sorted(PAGES):
             digest.update((folder / path).read_bytes())
-        worker = worker.replace("__VERSION__", digest.hexdigest()[:20])
+        release = digest.hexdigest()[:20]
+        for filename in ("index.html", "campaign.html"):
+            page = folder / filename
+            content = page.read_text(encoding="utf8").replace("__VERSION__", release)
+            page.write_text(content, encoding="utf8")
+        worker = worker.replace("__VERSION__", release)
         (folder / "sw.js").write_text(worker, encoding="utf8")
         verify(folder)
         if dest.exists():

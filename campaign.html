@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en" data-release="__VERSION__">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta name="theme-color" content="#10151d">
+  <title>Campaign · Armies of Heresy</title>
+  <style>
+    body{margin:0;min-height:100vh;min-height:100dvh;display:grid;place-items:center;background:radial-gradient(ellipse at 50% 40%,#283345,#080b11 75%);color:#ede4d3;font:16px/1.5 system-ui,sans-serif;text-align:center}
+    main{max-width:27rem;padding:24px}
+    small{color:#dbb67a;text-transform:uppercase;letter-spacing:.18em}
+    h1{margin:.25em auto .65em;color:#ffebc8;font:600 clamp(30px,7vw,43px) Georgia,serif}
+    p{margin:0 0 1.1em}
+    button{border:1px solid #d6af69;background:#233a57;color:#ffedcb;min-height:46px;padding:8px 24px;font:inherit;cursor:pointer}
+  </style>
+</head>
+<body>
+  <main>
+    <small>Armies of Heresy</small>
+    <h1>Campaign</h1>
+    <p id="status" role="status">Preparing the campaign map…</p>
+    <button hidden type="button">Retry</button>
+    <noscript>Enable JavaScript to open a campaign.</noscript>
+  </main>
+  <script>
+  "use strict";
+  // Older workers cache every query on the home page. This separate entry
+  // does not depend on a single script or asset from that earlier version.
+  const release=document.documentElement.dataset.release;
+  const target=new URL(location.protocol==="file:"?"index.html":"./",location.href);
+  const choice=new URLSearchParams(location.search).get("campaign");
+  target.searchParams.set("campaign",["fifth","hh","tow"].includes(choice)?choice:"fifth");
+  target.hash=location.hash;
+  const workers=navigator.serviceWorker,statusText=document.getElementById("status");
+  const retry=document.querySelector("button");
+  retry.onclick=()=>location.reload();
+
+  async function launch(){
+    if(!workers||!release.match(/^[0-9a-f]{20}$/))return false;
+    const scope=new URL("./",location.href),script=new URL("sw.js?v="+release,scope);
+    // A worker can also have been updated automatically at an older script
+    // URL. Offline, ask that worker for its actual version without fetching.
+    if(!workers.controller||navigator.onLine&&workers.controller.scriptURL!==script.href){
+      statusText.textContent="Saving the latest campaign files for offline play…";
+      const reg=await workers.register(script.href,{scope:scope.href,updateViaCache:"none"});
+      if(reg.scope!==scope.href)throw Error("Unexpected worker scope");
+      const worker=reg.installing||reg.waiting||reg.active;
+      // ready may resolve with an older worker while this one is installing.
+      await new Promise((resolve,reject)=>{
+        function check(){
+          if(worker.state==="activated")resolve();
+          else if(worker.state==="redundant")reject(Error("Incomplete install"));
+          else worker.addEventListener("statechange",check,{once:true});
+        }
+        check();
+      });
+      if(workers.controller?.scriptURL!==worker.scriptURL)
+        await new Promise(resolve=>workers.addEventListener("controllerchange",resolve,{once:true}));
+    }
+    // Activation claims all tabs. Only this isolated launcher navigates.
+    const controller=workers.controller;
+    if(!controller)throw Error("No controller");
+    const channel=new MessageChannel();
+    const version=await new Promise(resolve=>{
+      channel.port1.onmessage=event=>resolve(event.data);
+      controller.postMessage("app-release",[channel.port2]);
+    });
+    if(version!==release)throw Error("Release mismatch");
+    return true;
+  }
+  function openApp(cached){
+    if(!cached&&/^[0-9a-f]{20}$/.test(release))target.searchParams.set("v",release);
+    location.replace(target.href);
+  }
+  Promise.race([launch(),new Promise((_,reject)=>setTimeout(()=>reject(Error("Timeout")),90000))])
+    .then(openApp,()=>{
+      if(!workers?.controller){openApp(false);return;}
+      statusText.textContent="The new map could not finish loading. Reconnect and retry. Your saved games are unchanged.";
+      retry.hidden=false;
+    });
+  </script>
+</body>
+</html>

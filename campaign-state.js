@@ -35,6 +35,7 @@ const CampaignState=(()=>{
     return !!start&&reachable(s,start,w=>world(s,w).owner===p&&!blocked(s,w,p)).has(id);
   }
   function income(s,p){
+    if(s.mode==="defence"||s.mode==="boarding")return 0;
     // Trade requires control, but remote holdings can score without a supply
     // line. They still need that line to replenish troops or repair ships.
     return s.worlds.reduce((n,w)=>w.owner===p&&!blocked(s,w.id,p)&&
@@ -49,8 +50,24 @@ const CampaignState=(()=>{
     for(const p of s.players)p.score=0;
     Object.assign(s,{round:1,turn:s.players[0].id,ap:s.actions,log:[],winner:null});
     validate(s);
+    if(s.mode==="defence"){
+      const capital=world(s,s.capital);
+      check(capital.owner===s.defender,"Give the defender control of "+capital.name+" before starting.");
+      check(onGround(s,s.capital).some(u=>u.player===s.defender),
+        "Deploy at least one defending unit on the surface of "+capital.name+".");
+      for(const p of s.players)if(p.id!==s.defender)check(hasCrew(s,p.id),
+        "Deploy an invasion force aboard an operational fleet for "+p.name+".");
+    }
+    if(s.mode==="boarding")for(const p of s.players)
+      check(hasCrew(s,p.id),"Deploy a boarding party aboard an operational fleet for "+p.name+".");
     log(s,s.name+" begins. "+s.players[0].name+" has the initiative.");
+    if(s.mode==="defence")log(s,player(s,s.defender).name+" must defend "+world(s,s.capital).name+
+      " through round "+s.roundLimit+". Invaders must take and hold the surface and clear hostile ships.");
+    if(s.mode==="boarding")log(s,"Only shipboard actions score. Earn 2 VP for a successful raid or 1 VP for repelling one.");
     return s;
+  }
+  function hasCrew(s,p){
+    return s.units.some(u=>u.player===p&&u.fleet&&u.remaining&&fleet(s,u.fleet).hull>0);
   }
 
   // Roster choices, wound limits and catalogue IDs are checked by the caller
@@ -75,6 +92,13 @@ const CampaignState=(()=>{
       return used;
     }
     const players=ids(s.players,2,4,"players"),worlds=ids(s.worlds,3,12,"worlds");
+    // Campaigns created before the mode selector are standard conquest.
+    check(s.mode===undefined||["conquest","defence","boarding"].includes(s.mode),"Unknown campaign mode.");
+    if(s.mode==="defence"){
+      check(players.has(s.defender)&&worlds.has(s.capital),"Choose a defender and a capital.");
+      check(!s.players.some(p=>p.id!==s.defender&&p.home===s.capital),
+        "Choose a capital outside the invading players’ home worlds.");
+    }
     ids(s.fleets,players.size,8*players.size,"fleets");
     ids(s.units,players.size,3000*players.size,"units");
     check(between(s.round,1,s.roundLimit)&&players.has(s.turn)&&between(s.ap,0,s.actions)&&
@@ -106,6 +130,7 @@ const CampaignState=(()=>{
       check(players.has(f.player)&&worlds.has(f.world)&&between(f.max,1,30)&&between(f.hull,0,f.max)&&
         between(f.attack,0,10)&&between(f.armor,0,10),"Check the owner, location and ratings of "+f.name+".");
       check(f.hull||f.world===player(s,f.player).home,"Disabled fleets must be in home reserve.");
+      if(f.boardedRound!==undefined)check(between(f.boardedRound,1,s.round),"Invalid boarding action date.");
     }
     for(const u of s.units){
       check(players.has(u.player)&&string(u.source,2048)&&Number.isFinite(u.points)&&
@@ -136,24 +161,52 @@ const CampaignState=(()=>{
     return {own:troops.filter(u=>u.player===s.turn),enemy:troops.filter(u=>u.player===enemy),
       ownBonus:bonus(s.turn),enemyBonus:bonus(enemy)};
   }
+  function board(s,a){
+    const selected=Array.isArray(a.units)?new Set(a.units):null;
+    return {own:s.units.filter(u=>u.fleet===a.fleet&&u.remaining&&(!selected||selected.has(u.id))),
+      enemy:s.units.filter(u=>u.fleet===a.enemy&&u.remaining),ownBonus:0,enemyBonus:0};
+  }
+  function captor(s){
+    if(s.mode!=="defence")return null;
+    const p=world(s,s.capital).owner;
+    if(!p||p===s.defender||blocked(s,s.capital,p))return null;
+    const garrison=onGround(s,s.capital);
+    return garrison.length&&garrison.every(u=>u.player===p)?p:null;
+  }
+  function finishSiegeRound(s){
+    const taken=captor(s),capital=world(s,s.capital).name;
+    if(!taken&&s.round<s.roundLimit){
+      const left=s.roundLimit-s.round;
+      log(s,capital+" holds. "+left+" round"+(left===1?"":"s")+" left to secure the capital.");
+      return;
+    }
+    s.winner=taken||s.defender;
+    s.ap=0;
+    log(s,player(s,s.winner).name+(taken?" secured "+capital:" defended "+capital+" until the deadline")+
+      " and wins the campaign.");
+  }
+  function finishScoringRound(s){
+    const ledger=s.players.map(p=>{
+      const vp=income(s,p.id);
+      p.score+=vp;
+      return p.name+(s.mode==="boarding"?"":" +"+vp)+" ("+p.score+" VP)";
+    });
+    log(s,"Round "+s.round+" scored. "+ledger.join(" · ")+".");
+    const high=Math.max(...s.players.map(p=>p.score));
+    if(s.round===s.roundLimit||s.target>0&&high>=s.target){
+      const leaders=s.players.filter(p=>p.score===high);
+      s.winner=leaders.length>1?"draw":leaders[0].id;
+      s.ap=0;
+      log(s,leaders.length>1?"Campaign drawn at "+high+" VP.":leaders[0].name+" wins with "+high+" VP.");
+    }
+  }
   function endTurn(s){
     const index=s.players.findIndex(p=>p.id===s.turn);
     const first=index===s.players.length-1;
     if(first){
-      const ledger=s.players.map(p=>{
-        const vp=income(s,p.id);
-        p.score+=vp;
-        return p.name+" +"+vp+" ("+p.score+" VP)";
-      });
-      log(s,"Round "+s.round+" scored. "+ledger.join(" · ")+".");
-      const high=Math.max(...s.players.map(p=>p.score));
-      if(s.round===s.roundLimit||s.target>0&&high>=s.target){
-        const leaders=s.players.filter(p=>p.score===high);
-        s.winner=leaders.length>1?"draw":leaders[0].id;
-        s.ap=0;
-        log(s,leaders.length>1?"Campaign drawn at "+high+" VP.":leaders[0].name+" wins with "+high+" VP.");
-        return;
-      }
+      if(s.mode==="defence")finishSiegeRound(s);
+      else finishScoringRound(s);
+      if(s.winner)return;
       s.round++;
     }
     const next=s.players[first?0:index+1];
@@ -207,18 +260,47 @@ const CampaignState=(()=>{
     else if(!sides.has(before))w.owner=null;
     return w.owner===before?"":w.owner?" "+player(s,w.owner).name+" takes "+w.name+".":" "+w.name+" is unclaimed.";
   }
+  function resolveDeck(s,a,victor,text){
+    const attacker=fleet(s,a.fleet),target=fleet(s,a.enemy);
+    attacker.boardedRound=s.round;
+    if(!victor)return;
+    const won=victor===s.turn;
+    if(s.mode==="boarding"){
+      const score=won?2:1;
+      player(s,victor).score+=score;
+      text.push((won?"Raid successful":"Raid repelled")+" (+"+score+" VP).");
+    }
+    if(won&&a.deck==="hangar"){
+      const home=player(s,target.player).home;
+      let count=0;
+      for(const u of s.units)if(u.fleet===target.id&&u.remaining){
+        u.world=home;u.fleet=null;count++;
+      }
+      text.push(count?target.name+" evacuated "+count+" unit"+(count===1?"":"s")+" to "+world(s,home).name+".":
+        "No defenders remain aboard "+target.name+".");
+      return;
+    }
+    const ship=won?target:attacker;
+    const hit=Math.min(ship.hull,won&&a.deck==="engines"?2:1);
+    ship.hull-=hit;
+    text.push(ship.name+" loses "+hit+" hull.");
+    if(!ship.hull||won&&a.deck==="bridge")text.push(retreat(s,ship)+".");
+  }
   function engagement(s,a,w,b,losses){
+    const raid=a.type==="board",enemy=b.enemy[0].player;
     const x=a.own+b.ownBonus,y=a.other+b.enemyBonus;
     const strength=u=>losses.get(u.id)?.remaining??u.remaining;
     const alive=list=>list.some(u=>strength(u)>0);
     const left=alive(b.own),right=alive(b.enemy);
-    const victor=!left&&!right?null:!left?a.enemy:!right?s.turn:x===y?null:x>y?s.turn:a.enemy;
-    const text=["Battle for "+w.name+". "+player(s,s.turn).name+" "+a.own+" + "+b.ownBonus+
-      " = "+x+" vs "+player(s,a.enemy).name+" "+a.other+" + "+b.enemyBonus+" = "+y+".",
+    const victor=!left&&!right?null:!left?enemy:!right?s.turn:x===y?null:x>y?s.turn:enemy;
+    const text=[raid?fleet(s,a.fleet).name+" raids the "+a.deck+" of "+fleet(s,a.enemy).name+" at "+w.name+
+      ". "+player(s,s.turn).name+" "+x+" vs "+player(s,enemy).name+" "+y+".":
+      "Battle for "+w.name+". "+player(s,s.turn).name+" "+a.own+" + "+b.ownBonus+
+      " = "+x+" vs "+player(s,enemy).name+" "+a.other+" + "+b.enemyBonus+" = "+y+".",
       victor?player(s,victor).name+" wins.":left?"Draw. Both forces hold.":"Both forces were wiped out."];
     for(const group of [b.own,b.enemy]){
       const p=group[0].player;
-      const ship=(!left&&!right||victor&&victor!==p)?rescue(s,w.id,p):null;
+      const ship=!raid&&(!left&&!right||victor&&victor!==p)?rescue(s,w.id,p):null;
       let casualties=0,evacuated=0;
       for(const u of group){
         const loss=losses.get(u.id);
@@ -231,7 +313,7 @@ const CampaignState=(()=>{
           }
         }
         if(!u.remaining){
-          u.world=player(s,p).home;
+          u.world=player(s,p).home;u.fleet=null;
         }else if(ship){
           u.fleet=ship.id;u.world=null;evacuated++;
         }
@@ -240,7 +322,24 @@ const CampaignState=(()=>{
         (s.attrition?".":" (restored)."));
       if(evacuated)text.push(evacuated+" unit"+(evacuated===1?"":"s")+" evacuated to "+ship.name+".");
     }
-    log(s,text.join(" ")+settle(s,w));
+    if(raid)resolveDeck(s,a,victor,text);
+    log(s,text.join(" ")+(raid?"":settle(s,w)));
+  }
+
+  function boardingParty(s,a){
+    check(s.mode==="boarding"||s.mode==="defence","Boarding requires a boarding or system defence campaign.");
+    const attacker=fleet(s,a.fleet),target=fleet(s,a.enemy);
+    check(attacker?.player===s.turn&&attacker.hull,"Choose an operational fleet under your command.");
+    check(target&&target.player!==s.turn&&target.hull&&target.world===attacker.world,
+      "Choose a hostile fleet in the same orbit.");
+    check(attacker.boardedRound!==s.round,"This fleet has already launched a raid this turn.");
+    check(["bridge","engines","hangar"].includes(a.deck),"Choose a deck to attack.");
+    const b=board(s,a);
+    check(a.units===undefined||Array.isArray(a.units)&&b.own.length===a.units.length,
+      "Select each living unit aboard your fleet at most once.");
+    check(b.own.length,a.units?.length===0?"Select at least one unit to board.":"Embark troops before launching a raid.");
+    check(b.enemy.length,"The target has no troops aboard.");
+    return b;
   }
 
   // Run all legality checks before touching the board or rolling dice.
@@ -251,13 +350,15 @@ const CampaignState=(()=>{
     if(a.type==="end")return ()=>endTurn(s);
     check(s.ap>0,"No actions left. End your turn.");
     const p=player(s,s.turn);
-    if(a.type==="ground"){
-      const w=world(s,a.world);
-      check(w&&a.enemy!==s.turn&&player(s,a.enemy),"Choose a world and an opposing commander.");
-      const b=ground(s,a.world,a.enemy);
+    if(a.type==="ground"||a.type==="board"){
+      const raid=a.type==="board";
+      const w=world(s,raid?fleet(s,a.fleet)?.world:a.world);
+      if(!raid)check(w&&a.enemy!==s.turn&&player(s,a.enemy),"Choose a world and an opposing commander.");
+      const b=raid?boardingParty(s,a):ground(s,a.world,a.enemy);
       check(b.own.length&&b.enemy.length,"Both forces need troops on the surface.");
       if(!preview||a.own!==undefined||a.other!==undefined)
-        check(between(a.own,0,9999999)&&between(a.other,0,9999999),"Enter both ground scores.");
+        check(between(a.own,0,9999999)&&between(a.other,0,9999999),
+          raid?"Enter both boarding scores.":"Enter both ground scores.");
       const force=new Map([...b.own,...b.enemy].map(u=>[u.id,u]));
       const losses=new Map();
       check(a.losses===undefined||Array.isArray(a.losses),"Invalid casualty list.");
@@ -341,6 +442,6 @@ const CampaignState=(()=>{
     perform();
     return next;
   }
-  return {create,validate,neighbors,orbit,supplied,income,space,ground,error,apply};
+  return {create,validate,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply};
 })();
 if(typeof module!=="undefined")module.exports=CampaignState;

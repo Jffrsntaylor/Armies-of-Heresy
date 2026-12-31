@@ -14,7 +14,7 @@ Choose a faction, mix in allies, track points and export a printable list. Your 
 2. Select the cloud icon in the header to check progress. Wait for **Ready offline** before disconnecting. Bookmark the page and reopen it in the same browser. If a connection drops, reconnect and choose **Retry offline setup**.
 3. For a home screen shortcut on iPad, open the site in Safari and use **Share → Add to Home Screen**. In Chrome or Edge, use the browser's install option if available. Open the shortcut online once and check for **Ready offline** in that window.
 
-The app stores its files and community references on this device. Private browsing, clearing site data or low storage can remove them. Use **Export → Save roster JSON** and **My rosters → Import roster JSON** to back up lists or move them between the website, a shortcut and a local copy. These can have separate storage. There is no cloud sync.
+The app stores its files and community references on this device. Private browsing, clearing site data or low storage can remove them. Use **Export → Save roster JSON** and **My rosters → Import roster JSON** to back up lists or move them between the website, a shortcut and a local copy. These can have separate storage. Builder rosters stay local. Sharing a campaign is optional.
 
 ## Optional local desktop setup
 
@@ -58,7 +58,17 @@ The appendix uses catalogue descriptions and labelled play summaries. It leaves 
 
 ![Imperial Guard transports above Vesper with an enemy fleet blocking the landing](assets/campaign-preview.png)
 
-Open **Campaign** beside the game tabs. Choose [40K fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/?campaign=fifth), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/?campaign=hh) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/?campaign=tow). Campaigns use original house rules for 2–4 players. Ground engagements use the game you selected. All players in a campaign use the same edition.
+Open **Campaign** beside the game tabs. Choose [40K fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow). Campaigns use original house rules for 2–4 players. Ground engagements use the game you selected. All players in a campaign use the same edition.
+
+### Choose a campaign mode
+
+Open **System → Campaign mode** during setup. If a saved map opens first, use **Campaigns → New campaign**. Changing mode resets starting positions and control.
+
+* **Planetary conquest** awards victory points for held, unblocked worlds at the end of each round. Older saves use this mode.
+* **System defence** lets you name the defender and choose a capital. At round end an invader wins by holding the capital with troops on the ground and no opposing troops or active ships there. Otherwise the defender wins when time runs out.
+* **Boarding actions** starts the fleets together with troops aboard. Win a raid for 2 VP or repel one for 1 VP. A draw earns neither side points.
+
+In Boarding actions or System defence, bring two opposing fleets with troops aboard into the same orbit. Choose **Board**, select a boarding party and pick the **Bridge** to force retreat and 1 hull damage, **Engines** for 2 hull damage or **Hangar** to evacuate surviving defenders to their home world. A repelled attack costs the attacking ship 1 hull. Each fleet can attempt one boarding attack per turn. Play in Battle Mode or enter a tabletop result. Each deck offers an optional five-round mission with three objectives worth 1 VP each per round.
 
 ### Play your first turn
 
@@ -83,11 +93,19 @@ Each order costs one action point. Moving crosses one route. In orbit both fleet
 
 A hostile fleet blocks landings, embarkation, supply and scoring. Sole orbital control adds the configured bonus to ground VP. The surface owner adds its defence. A wipeout overrides the points result. Defeated survivors evacuate to a nearby friendly fleet. With persistent losses enabled, restore soldiers, damaged weapons and hulls at home or along a route of friendly worlds clear of hostile ships.
 
-**Standings** forecasts the end of the round. Only held worlds without enemy troops or active enemy fleets score. Highest total wins at the round limit or once any player reaches the target. Set the target to zero to play every round. A tied lead is a draw.
+In Planetary conquest, **Standings** forecasts the end of the round. Only held worlds without enemy troops or active enemy fleets score. Highest total wins at the round limit or once any player reaches the target. Set the target to zero to play every round. A tied lead is a draw.
 
-### Save and share
+### Invite friends to a live room
 
-The folder in the campaign header opens **Campaigns**. Progress saves locally, including unfinished ground battles. Use **Export current campaign** and **Import file** to pass a copy between devices. Importing creates another save. There is no live sync. Export a backup before clearing browser storage. **Journal** saves a readable account of the campaign. Undo and redo cover the current session. Files include army choices, player names, unit records and notes. Private book scans stay out of campaign files.
+1. Select **Begin campaign → Invite** in the header or **Campaigns → Invite friends**. Pick your army and select **Create live room → Copy link**. Share it privately. Each friend opens the link in their own browser and selects **Command** for an available army or **Watch campaign**.
+2. The active commander enters orders, tactics, dice and battle results for the table. Other players can inspect the map independently and see updates every few seconds. **End turn** passes command. The host can cover an unclaimed army. Wait for **Live** before leaving the page. A player can leave an army and reclaim it on another device. The host can free a seat if a device is lost.
+3. Reopen the same browser to keep your seat. The room stays available while the host is away. The host can choose **Live room → Close room for everyone** to delete the shared map. A room expires 30 days after its last campaign update. Save a local backup before clearing browser data or changing devices.
+
+Anyone with the link can view the campaign and take an open seat. Use it with trusted friends. The public [room service](https://armies-of-heresy-rooms.elegantstoat64.chatgpt.site) accepts new rooms without an account. The browser encrypts the map, selected armies, notes, battle counters and journal before upload. The service also stores turn, seat and revision information to prevent conflicting orders. Invitations include the key. Keep them private. Books and OCR stay local.
+
+### Save and play offline
+
+The folder in the campaign header opens **Campaigns**. Progress saves in this browser, including unfinished engagements. Use **Export current campaign** and **Import file** to play a separate offline copy. **Journal** saves a readable account. Strategic undo and redo are available during a local session. Files include army choices, player names, unit records and notes. Live rooms require a connection. If a reconnect fails, you can open a local copy. Changes in separate copies do not merge back into a room.
 
 ## Battle mode
 
@@ -175,7 +193,9 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-Run `node --test tests/campaign-state.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
+Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
+
+Use Node 24 to run `node --test tests/rooms.cjs` against an in-memory database. With Playwright and Chrome, run `node tests/modes-browser.cjs` for shipboard missions and defence, then `node tests/campaign-launch.cjs` after a public build to check offline upgrades. The optional `node tests/live.cjs` uses a temporary room on the deployed service with three isolated browser profiles and synthetic armies.
 
 After catalogue setup, run `node --test tests/rosters.cjs tests/references.cjs tests/loadouts*.cjs tests/validation*.cjs tests/battle-*.cjs` with Node 22 or newer to verify starting entries, rule links, equipment, search, pricing, older rosters, army checks and battle tracking. For optional browser tests, install Playwright in a development environment, have Chrome available, and run `node tests/browser.cjs`. The tests launch a separate temporary profile and write screenshots under `.cache/`. With the optional PDF dependencies on Windows, run `python tests/private_library.py` then `node tests/private-reader.cjs` to check generated text and scanned pages in a separate test library.
 
