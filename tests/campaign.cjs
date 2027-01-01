@@ -161,6 +161,10 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
     const armyBefore=await prepare(game);
     await field("count").fill("9");await field("count").blur();
     await field("star").selectOption("blue");
+    if(game==="tow"){
+      // Four orders at Ninth Reach, then a two-point winter march.
+      await field("actions").fill("6");await field("actions").blur();
+    }
     await tab(1);await field("wname").fill("Ninth Reach");await field("wname").blur();
     await field("type").selectOption("ocean");
     await tab(2);await act("add-player");await act("add-fleet");await fit();
@@ -175,7 +179,12 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
     await act("embark");await submit();await act("move");
     if(game==="hh"){
       await el("#cp-world").selectOption("w0");await submit();
-    }else await act("travel");
+    }else{
+      assert.equal((await state()).state.ap,2);
+      assert.match(await el('[data-cp="travel"]').innerText(),/2 AP/);
+      await act("travel");
+      assert.equal((await state()).state.ap,0);
+    }
     assert.notEqual((await state()).state.fleets[0].world,"w1");
     await act("exit");assert.equal(await p.evaluate(()=>JSON.stringify(army)),armyBefore);
     console.log(game,"custom system, third player, fourth fleet, manual resolution and onward travel passed");
