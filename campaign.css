@@ -112,6 +112,10 @@ body.cp-open #toast{bottom:76px;pointer-events:none;width:max-content;max-height
 .cp-sightings .cp-kicker{color:#ffc26d}
 .cp-content button.cp-recon:not(:disabled){border-color:#547f83;color:#baefec;background-color:#0b292bbd}
 .cp-content button.cp-recon:not(:disabled):hover{background-color:#144041}
+.cp-intercept{display:flex;align-items:center;gap:12px;margin:10px 0;color:#a9e4df}
+.cp-intercept[data-lost=true]{color:#ffad8f}
+.cp-intercept b{flex:none;display:grid;place-items:center;width:42px;height:42px;border:1px solid currentColor;border-radius:6px;box-shadow:inset 0 0 0 3px var(--face),inset 0 0 0 4px currentColor;background:var(--glass);font:700 24px var(--heading)}
+.cp-intercept span{display:block;font-size:14px;color:var(--subtle)}
 .cp-scan{margin:10px 0 14px;padding:11px 13px;border:1px solid #4d7779;background:linear-gradient(120deg,#0c3234c9,#09161ee6)}
 .cp-scan>div:first-child{display:flex;gap:7px;align-items:center;font-weight:650;color:#a9e4df}
 .cp-scan>strong,.cp-scan>small{display:block;margin-top:7px}

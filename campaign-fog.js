@@ -102,6 +102,33 @@ const CampaignFog=(()=>{
     }
   }
   const scanFields="world round turn fleets ground embarked";
+  const interceptOn=5;
+  function launchProbe(s,a){
+    check(s.ap>0,"You need 1 AP to launch a reconnaissance probe.");
+    check(probeTargets(s,a.fleet).includes(a.to),"Choose an unseen planet one route from an operational fleet you command.");
+    const next=structuredClone(s);
+    next.ap--;
+    const entry={round:s.round,player:s.turn,private:true};
+    const destination=where(s,a.to).name;
+    const launch="Reconnaissance probe from "+ship(s,a.fleet).name+" to "+destination+". ";
+    // One check per defended orbit. Only the referee rolls, never the
+    // order payload. Interception must precede any sampling of contacts.
+    const defenders=new Set(s.fleets.filter(f=>f.world===a.to&&f.hull>0&&f.player!==s.turn).map(f=>f.player));
+    if(defenders.size)entry.probeRoll=1+Math.floor(Math.random()*6);
+    if(entry.probeRoll>=interceptOn){
+      for(const player of defenders){
+        next.log.push({round:s.round,player,private:true,
+          text:"Orbital patrols detected and shot down an enemy probe over "+destination+". Origin unknown."});
+      }
+      entry.text=launch+"Shot down before transmission. Interception roll "+entry.probeRoll+" (needed "+interceptOn+"+).";
+    }else{
+      remember(s,next,a.to);
+      entry.text=launch+recordProbe(next,a)+(entry.probeRoll?" Evaded interception on a roll of "+entry.probeRoll+".":"");
+    }
+    next.log.push(entry);
+    S.validate(next);
+    return next;
+  }
   function recordProbe(s,a){
     const i=s.players.findIndex(p=>p.id===s.turn);
     const scan={world:a.to,round:s.round,turn:s.turn,fleets:0,ground:0,embarked:0};
@@ -118,7 +145,7 @@ const CampaignFog=(()=>{
     const summary=scan.fleets||scan.ground||scan.embarked?
       [count(scan.fleets,"fleet"),count(scan.ground,"ground unit"),count(scan.embarked,"embarked unit")].join(" · "):
       "No enemy forces detected";
-    return "Reconnaissance probe from "+ship(s,a.fleet).name+" to "+where(s,a.to).name+". "+summary+".";
+    return summary+".";
   }
   function validateReports(v){
     // Pre-upgrade fog saves have no history. Never infer past deployments.
@@ -207,7 +234,7 @@ const CampaignFog=(()=>{
       relay:s.players.filter(p=>(p.id===viewer||v.fleets.some(f=>f.player===p.id))&&L.relay(s,p.id)).map(p=>p.id),
       income:viewer?S.income(s,viewer):0
     };
-    v.log=s.log.filter(e=>e.player===viewer&&e.private===true).map(e=>fields(e,"round player text"));
+    v.log=s.log.filter(e=>e.player===viewer&&e.private===true).map(e=>fields(e,"round player text probeRoll"));
     validateReports(v);
     return contacts(v);
   }
@@ -223,7 +250,8 @@ const CampaignFog=(()=>{
     check(intel.supply.every(w=>id&&where(v,w)?.owner===id)&&intel.active.every(w=>
       seen.includes(w)||id&&where(v,w)?.owner===id));
     check(intel.relay.every(p=>p===id&&id||v.fleets.some(f=>f.player===p)));
-    check(v.log.every(e=>e.player===id));
+    check(v.log.every(e=>e.player===id&&(e.probeRoll===undefined||
+      Number.isInteger(e.probeRoll)&&e.probeRoll>=1&&e.probeRoll<=6)));
     for(const f of v.fleets)check(f.player===id||f.hull&&seen.includes(f.world));
     for(const u of v.units){
       check(u.player===id||living(u)&&seen.includes(u.world??ship(v,u.fleet)?.world));
@@ -335,14 +363,10 @@ const CampaignFog=(()=>{
   function order(s,a){
     full(s);
     check(object(a)&&!s.winner,"Choose an order in an active campaign.");
+    if(a.type==="probe")return launchProbe(s,a);
     const actor=s.turn;
     let next,report;
-    if(a.type==="probe"){
-      check(s.ap>0,"You need 1 AP to launch a reconnaissance probe.");
-      check(probeTargets(s,a.fleet).includes(a.to),"Choose an unseen planet one route from an operational fleet you command.");
-      next=structuredClone(s);
-      next.ap--;
-    }else if(a.type==="note"||a.type==="rename"){
+    if(a.type==="note"||a.type==="rename"){
       next=structuredClone(s);
       if(a.type==="note"){
         check(text(a.text,420),"Enter a note up to 420 characters.");report=a.text.trim();
@@ -375,12 +399,11 @@ const CampaignFog=(()=>{
           " = "+y+". "+(x===y?"Draw. Both lose 1 hull.":x>y?"Victory. Enemy driven off.":"Defeat. Your fleet withdrew.");
       }else report=events[0]?.text||"Order complete.";
     }
-    remember(s,next,a.type==="probe"?a.to:null);
-    if(a.type==="probe")report=recordProbe(next,a);
+    remember(s,next);
     next.log.push({round:s.round,player:actor,text:report,private:true});
     S.validate(next);
     return next;
   }
-  return {visible,probeTargets,project,contacts,validateView,seat,assemble,order};
+  return {visible,probeTargets,interceptOn,project,contacts,validateView,seat,assemble,order};
 })();
 if(typeof module!=="undefined")module.exports=CampaignFog;

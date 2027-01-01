@@ -100,7 +100,8 @@ test("Imperial Guard sees contacts from ships and ground troops, never from owne
   assert.notEqual(s.players[0].roster.units[0].box,"changed");
 });
 
-test("A Guard probe takes one AP for a private snapshot without moving, gaining sight or opening combat",()=>{
+test("A Guard probe takes one AP for a private snapshot without moving, gaining sight or opening combat",t=>{
+  const roll=t.mock.method(Math,"random",()=>.5);
   const c=draft("fifth",3);
   c.fleets[1].world="w2";c.fleets[2].world="w2";
   for(const u of c.units.filter(u=>u.player==="p2"))D.place(u,null,"p2f0");
@@ -114,6 +115,8 @@ test("A Guard probe takes one AP for a private snapshot without moving, gaining 
   assert.deepEqual(F.probeTargets(before,"p0f0"),["w1","w2","w5"]);
   assert.deepEqual(F.probeTargets(view(initial,null),"p0f0"),[]);
   const result=play(initial,probe("w2")),v=view(result,"p0");
+  assert.equal(roll.mock.callCount(),1);
+  assert.equal(v.log.at(-1).probeRoll,4);
   assert.equal(result.ap,initial.ap-1);
   for(const key of ["units","fleets","worlds","players","turn","round","strikes","relics","convoys"]){
     assert.deepEqual(result[key],initial[key],key);
@@ -140,6 +143,90 @@ test("A Guard probe takes one AP for a private snapshot without moving, gaining 
   assert.deepEqual(view(play(result,move("w2")),"p0").scans,[]);
 });
 
+test("One roll covers the whole enemy orbit. Only 5 and 6 stop a probe, regardless of submitted dice",t=>{
+  const c=draft("fifth",4);
+  c.fleets[1].world=c.fleets[2].world="w2";
+  c.fleets[3].world="w3";
+  c.fleets.push({...D.fleet(c.players[1],1),world:"w2"});
+  D.place(squad(c,"p3u1"),"w2");
+  c.fleets[0].name="Private launcher";
+  c.fleets[1].name="Hidden patrol";
+  squad(c,"p1u1").name="Hidden cargo";
+  const s=start(c),before=view(s,"p0");
+  let die;
+  const roll=t.mock.method(Math,"random",()=> (die-.5)/6);
+  for(die=1;die<=6;die++){
+    const fake=die<5?6:1;
+    const next=play(s,{...probe("w2"),die:fake,probeRoll:fake,intercepted:die<5});
+    const v=view(next,"p0"),e=v.log.at(-1);
+    assert.equal(roll.mock.callCount(),die);
+    assert.equal(e.probeRoll,die);
+    assert.equal(v.ap,before.ap-1);
+    for(const id of ["p1","p2","p3",null]){
+      const other=view(next,id),expected={...view(s,id),ap:v.ap};
+      if(die>=5&&["p1","p2"].includes(id)){
+        const alert=other.log.pop();
+        assert.match(alert.text,/shot down an enemy probe/i);
+        assert(alert.text.includes(s.worlds[2].name));
+        assert.doesNotMatch(alert.text,/Private launcher|Hidden patrol|Hidden cargo/);
+        assert.equal(alert.probeRoll,undefined);
+      }
+      assert.deepEqual(other,expected);
+    }
+    if(die<5){
+      assert.equal(v.scans[0].fleets,3);
+      assert(v.lastSeen.some(r=>r.name==="Hidden patrol"));
+    }else{
+      assert.match(e.text,/Shot down/);
+      assert.deepEqual(v,{...before,ap:before.ap-1,log:[...before.log,e]});
+      assert.doesNotMatch(JSON.stringify(v),/Hidden patrol|Hidden cargo/);
+      for(const bad of [0,7,2.5,"5"]){
+        const copy=save(v);copy.log.at(-1).probeRoll=bad;
+        assert.throws(()=>F.validateView(copy));
+      }
+    }
+  }
+});
+
+test("A failed rescan spends the last AP without refreshing, revealing or clearing any previous intel",t=>{
+  const c=draft();c.fleets[1].world="w1";
+  const roll=t.mock.method(Math,"random",()=>0);
+  const prior=play(start(c),probe("w1"),probe("w2"),end,{type:"move",fleet:"p1f0",to:"w2"},end);
+  const original=view(prior,"p0");
+  assert.equal(roll.mock.callCount(),1);
+  roll.mock.mockImplementation(()=>.99);
+  const lost=play({...prior,ap:1},probe("w2")),v=view(lost,"p0");
+  assert.equal(v.ap,0);
+  assert.equal(v.log.at(-1).probeRoll,6);
+  assert.deepEqual(v.scans,original.scans);
+  assert.deepEqual(v.lastSeen,original.lastSeen);
+  assert.equal(v.scans.find(r=>r.world==="w2").fleets,0);
+  assert(v.lastSeen.every(r=>r.world==="w1"&&r.round===1&&!r.cleared));
+  assert.throws(()=>F.order(lost,probe("w2")),/1 AP/);
+  assert.equal(roll.mock.callCount(),2);
+  roll.mock.mockImplementation(()=>0);
+  const retry=view(play(save(lost),end,end,probe("w2")),"p0");
+  assert.equal(retry.scans.find(r=>r.world==="w2").fleets,1);
+  assert(retry.lastSeen.every(r=>r.world==="w2"&&r.round===3));
+});
+
+test("Disabled ships, distant fleets and ground defenders never roll against a probe",t=>{
+  const c=draft();
+  c.players[1].home="w2";
+  c.fleets[1].world="w3";
+  c.fleets.push({...D.fleet(c.players[1],1),world:"w2",hull:0});
+  D.place(squad(c,"p1u1"),"w2");
+  const s=start(c);
+  const roll=t.mock.method(Math,"random",()=>.99);
+  const next=play(s,probe("w2"),probe("w1"));
+  assert.equal(roll.mock.callCount(),0);
+  const v=view(next,"p0");
+  assert.equal(v.scans.length,2);
+  assert.equal(v.scans.find(r=>r.world==="w2").ground,1);
+  assert(v.log.every(e=>e.probeRoll===undefined));
+  assert.deepEqual(view(next,"p1"),{...view(s,"p1"),ap:next.ap});
+});
+
 test("Only a linked, unseen target and the active commander's operational fleet can spend an AP",()=>{
   const c=draft();
   D.place(squad(c,"p0u4"),"w2");
@@ -164,7 +251,8 @@ test("Only a linked, unseen target and the active commander's operational fleet 
   }
 });
 
-test("A scan stays frozen between turns. An empty repeat clears obsolete reports without disclosing a retreat",()=>{
+test("A scan stays frozen between turns. An empty repeat clears obsolete reports without disclosing a retreat",t=>{
+  t.mock.method(Math,"random",()=>0);
   const c=draft();c.fleets[1].world="w1";
   let s=play(start(c),probe("w1"),probe("w2"));
   const first=view(s,"p0");
@@ -455,7 +543,8 @@ test("The referee checks fleet settings, seat ownership, zones, mission, budget,
   assert.equal(S.validate(F.assemble(s,[null,null],true)),true);
 });
 
-for(const [game,db] of Object.entries(window.catalogues))test(game+" supports four commanders, each mission, changed armies and sealed or local purchases",()=>{
+for(const [game,db] of Object.entries(window.catalogues))test(game+" supports four commanders, each mission, changed armies and sealed or local purchases",t=>{
+  t.mock.method(Math,"random",()=>0);
   for(const mode of ["conquest","defence","boarding"]){
     const c=draft(game,4,mode);
     const initial=S.create(c);

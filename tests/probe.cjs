@@ -14,7 +14,7 @@ const act=(p,a,v)=>p.locator('[data-cp="'+a+'"]'+(v===undefined?"":'[data-v="'+v
 const world=(p,id)=>p.selectOption("#cp-world",id);
 const submit=p=>p.click("#cp-dialog[open] [type=submit]");
 const fit=async p=>assert.deepEqual(await p.evaluate(()=>Array.from(document.querySelectorAll(
-  "#campaign,#cp-head,#cp-layout,#cp-panel,#cp-foot,#cp-dialog[open],#cp-dialog[open] .cp-content,.cp-sightings,.cp-scan,.cp-scan-counts"))
+  "#campaign,#cp-head,#cp-layout,#cp-panel,#cp-foot,#cp-dialog[open],#cp-dialog[open] .cp-content,.cp-sightings,.cp-scan,.cp-scan-counts,.cp-intercept"))
   .filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>x.id||x.className)),[]);
 const names=["Redoubt Watch","Talon Cargo","Distant Lookout","Sleeping Reserve"];
 const probes="[data-cp=probe],[data-cp=probe-here]";
@@ -62,7 +62,7 @@ async function handoff(p){
   assert(!await p.isVisible("#cp-panel"));
   await act(p,"handoff");await p.waitForSelector("#cp-chart canvas");
 }
-async function launch(p,to,kind){
+async function launch(p,to,kind,roll){
   if(kind==="full"){
     await world(p,"w1");await act(p,"probe","p0f0");
     const menu=p.locator("#cp-dialog[open] [name=probeTo]");
@@ -74,11 +74,50 @@ async function launch(p,to,kind){
   const dialog=p.locator("#cp-dialog[open]");
   assert.match(await dialog.locator("[type=submit]").innerText(),/Launch probe.*1 AP/i);
   assert.doesNotMatch(await dialog.innerText(),/Distant Lookout|Sleeping Reserve/);
-  await fit(p);await submit(p);
-  await dialog.locator('h2:text-is("Probe report")').waitFor();
+  await fit(p);
+  const before=await state(p);
+  if(local){
+    // Only the offline referee runs inside this click. No overrides are
+    // installed on the live client or retained for subsequent orders.
+    const rolled=await dialog.locator("[type=submit]").evaluate((button,die)=>{
+      const random=Math.random;
+      let calls=0;
+      try{
+        Math.random=()=>{calls++;return (die-.5)/6;};
+        button.click();
+        return calls;
+      }finally{Math.random=random;}
+    },roll??6);
+    assert.equal(rolled,kind==="full"?1:0);
+  }else await submit(p);
+  await dialog.locator('h2:text-is("Probe report"),h2:text-is("Probe shot down")').waitFor();
+  const after=await state(p);
+  const entry=after.log.filter(e=>e.player==="p0").at(-1);
+  assert.equal(after.ap,before.ap-1);
+  assert.match(entry.text,/probe/i);
+  if(kind==="full"){
+    assert(Number.isInteger(entry.probeRoll)&&entry.probeRoll>=1&&entry.probeRoll<=6);
+    if(local)assert.equal(entry.probeRoll,roll);
+  }else assert.equal(entry.probeRoll,undefined);
+  const lost=entry.probeRoll>=5;
+  assert.equal(await dialog.locator("h2").first().textContent(),lost?"Probe shot down":"Probe report");
+  const result=dialog.locator(".cp-intercept");
+  if(kind==="full"){
+    assert(await result.isVisible());
+    assert.equal(await result.getAttribute("data-lost"),String(lost));
+    assert.equal(await result.locator("b").innerText(),String(entry.probeRoll));
+    assert.match(await result.innerText(),/5\+ to hit/i);
+  }else assert.equal(await result.count(),0);
+  assert.equal(await dialog.locator(".cp-scan").count(),lost?0:1);
   const text=await dialog.innerText();
   assert.doesNotMatch(text,/Distant Lookout|Sleeping Reserve/);
-  if(kind==="empty"){
+  if(lost){
+    assert.match(entry.text,/shot down/i);
+    assert.doesNotMatch(text+" "+entry.text,/Redoubt Watch|Nightfall|Talon Cargo/);
+    assert.equal(await dialog.locator(".cp-sightings").count(),0);
+    assert.deepEqual(scans(after),scans(before));
+    assert.deepEqual(history(after),history(before));
+  }else if(kind==="empty"){
     assert.match(text,/No enemy forces detected/i);
     assert.doesNotMatch(text,/Redoubt Watch|Nightfall|Talon Cargo/);
   }else{
@@ -89,17 +128,20 @@ async function launch(p,to,kind){
   }
   assert.equal(await dialog.locator("[data-cp=inspect],[data-cp=cargo]").count(),0);
   await fit(p);await act(p,"dismiss");
-  assert.equal(await p.inputValue("#cp-world"),to);
+  if(lost)await world(p,to);
+  else assert.equal(await p.inputValue("#cp-world"),to);
   const caption=await p.getAttribute("#cp-chart canvas","aria-label");
   assert.match(caption,/Fog of war/i);
-  if(kind==="empty")assert.match(caption,/Probe · Round 1 · No enemy forces detected/i);
-  else assert.match(caption,kind==="full"?/Last seen · Round 1 · Turn 1.*1 fleet · 6 units/i:
-    /Last seen · Round 2 · Turn 1.*0 fleets · 5 units/i);
+  if(lost&&!history(before).length)assert.doesNotMatch(caption,/Probe ·|Last seen/i);
+  else if(kind==="empty")assert.match(caption,/Probe · Round 1 · No enemy forces detected/i);
+  else if(kind==="full")assert.match(caption,/Last seen · Round 1 · Turn 1.*1 fleet · 6 units/i);
+  else assert.match(caption,new RegExp("Last seen · Round "+after.round+" · Turn 1.*0 fleets · 5 units","i"));
   await fit(p);
+  return lost;
 }
 const byWorld=(a,b)=>a.world.localeCompare(b.world);
-const scans=s=>local?s.probes:s.scans;
-const history=s=>local?s.sightings[0]:s.lastSeen;
+const scans=s=>(local?s.probes:s.scans)??[];
+const history=s=>(local?s.sightings?.[0]:s.lastSeen)??[];
 const empty={world:"w0",turn:"p0",round:1,fleets:0,ground:0,embarked:0};
 const occupied={world:"w2",turn:"p0",round:1,fleets:1,ground:5,embarked:1};
 async function privateReport(p,expected){
@@ -107,8 +149,7 @@ async function privateReport(p,expected){
   assert.deepEqual(scans(s).slice().sort(byWorld),expected);
   assert.equal(s.fleets.find(f=>f.id==="p0f0").world,"w1");
   const journal=s.log.filter(e=>e.player==="p0"&&/probe/i.test(e.text)).map(e=>e.text);
-  assert(journal.some(text=>/Talassar.*ground unit/i.test(text)));
-  if(expected.length===2)assert(journal.some(text=>/Karsk.*No enemy forces detected/i.test(text)));
+  if(expected.includes(empty))assert(journal.some(text=>/Karsk.*No enemy forces detected/i.test(text)));
   if(!local){
     assert.deepEqual(s.sight,["w1"]);
     assert.equal(s.fleets.length,1);
@@ -118,6 +159,15 @@ async function privateReport(p,expected){
   }
   const reports=history(s).filter(r=>!r.cleared);
   const scan=expected.find(r=>r.world==="w2");
+  await world(p,"w2");
+  if(!scan){
+    assert.deepEqual(history(s),[]);
+    assert.equal(await p.locator("#cp-panel .cp-sightings,#cp-panel .cp-scan").count(),0);
+    assert.doesNotMatch(await p.innerText("#cp-panel"),/Nightfall|Redoubt Watch|Talon Cargo/);
+    if(!local)assert.doesNotMatch(JSON.stringify(s),/Nightfall|Redoubt Watch|Talon Cargo/);
+    return history(s);
+  }
+  assert(journal.some(text=>/Talassar.*ground unit/i.test(text)));
   assert.equal(reports.length,scan.fleets+scan.embarked+scan.ground);
   assert(reports.every(r=>r.player==="p1"&&r.world==="w2"&&r.turn==="p0"&&r.round===scan.round));
   assert.equal(reports.find(r=>r.name===names[0]).fleet,null);
@@ -125,7 +175,6 @@ async function privateReport(p,expected){
     const ship=reports.find(r=>r.kind==="fleet"&&r.name==="Nightfall");
     assert.equal(reports.find(r=>r.name===names[1]).fleet,ship.id);
   }
-  await world(p,"w2");
   assert.match(await p.getAttribute("#cp-chart canvas","aria-label"),/Fog of war/i);
   assert.match(await p.innerText("#cp-panel .cp-scan"),new RegExp("Probe · Round "+scan.round+" · Turn 1","i"));
   assert.deepEqual(await p.locator("#cp-panel .cp-scan-counts b").allTextContents(),
@@ -139,17 +188,34 @@ async function privateReport(p,expected){
   await fit(p);
   return history(s);
 }
+function defenderNotices(log,losses){
+  const notices=log.filter(e=>e.player==="p1"&&/probe/i.test(e.text));
+  assert.equal(notices.length,losses);
+  for(const e of notices){
+    assert.match(e.text,/shot down/i);
+    assert.match(e.text,/Talassar/);
+    assert.doesNotMatch(e.text,/Vesper|Resolute|Imperial Guard|Karsk/i);
+    assert.equal(e.probeRoll,undefined);
+  }
+}
 async function play(host,guest,watcher){
+  let losses=0;
   const sync=(turn,round,ap)=>Promise.all([host,guest,watcher].filter(Boolean).map(async p=>{
     await p.waitForFunction(({prefix,turn,round,ap})=>{
       const s=JSON.parse(localStorage[prefix+sessionStorage[prefix+"open.id"]]).state;
       return s.turn===turn&&s.round===round&&s.ap===ap;
     },{prefix,turn,round,ap},{polling:200});
-    if(p===host)return;
     const s=await state(p);
+    if(p===host){
+      if(local)defenderNotices(s.log,losses);
+      else assert(s.log.every(e=>e.player==="p0"));
+      return;
+    }
     assert.deepEqual(s.scans,[]);assert.deepEqual(s.lastSeen,[]);
     assert.equal(s.probes,undefined);assert.equal(s.sightings,undefined);
-    assert(!s.log.some(e=>e.player==="p0"||/probe/i.test(e.text)));
+    assert(!s.log.some(e=>e.player==="p0"||e.probeRoll!==undefined));
+    if(p===guest)defenderNotices(s.log,losses);
+    else assert.deepEqual(s.log,[]);
     assert(!await p.isVisible("#cp-dialog[open]"));
     assert.equal(await p.locator("#cp-panel .cp-scan").count(),0);
     if(p===watcher){
@@ -170,29 +236,60 @@ async function play(host,guest,watcher){
   assert.equal(await host.locator("[data-cp=probe-here]:enabled").count(),0);
   await world(host,"w2");
   assert.doesNotMatch(await host.innerText("#cp-panel"),/Nightfall|Redoubt Watch|Talon Cargo/);
-  await launch(host,"w2","full");await sync("p0",1,4);
-  const initial=await privateReport(host,[occupied]);
-  await launch(host,"w0","empty");await sync("p0",1,3);
+  if(local){
+    assert(await launch(host,"w2","full",5));losses++;
+    await sync("p0",1,4);await privateReport(host,[]);
+  }
+  // A live room owns its die. Accept either result, then check precisely
+  // who received a report and what persists after a reload.
+  const lost=await launch(host,"w2","full",local?4:undefined);
+  if(lost)losses++;
+  await sync("p0",1,local?3:4);
+  const seen=lost?[]:[occupied];
+  const initial=await privateReport(host,seen);
+  await launch(host,"w0","empty");await sync("p0",1,local?2:3);
+  const rolls=s=>s.log.filter(e=>e.player==="p0"&&e.probeRoll!==undefined).map(e=>e.probeRoll);
+  const recorded=rolls(await state(host));
+  assert.equal(recorded.length,local?2:1);
   await host.reload();
   if(local)await handoff(host);else await host.waitForSelector("#cp-live[data-online=true]");
+  assert.deepEqual(rolls(await state(host)),recorded);
   await world(host,"w0");
   assert.match(await host.innerText("#cp-panel .cp-scan"),/No enemy forces detected/i);
-  assert.deepEqual(await privateReport(host,[empty,occupied]),initial);
-  console.log("Guard probe targets, 1 AP cost, troop and ship reports, empty scan and reload passed.");
+  assert.deepEqual(await privateReport(host,[empty,...seen]),initial);
+  console.log("Guard probe, interception roll, 1 AP cost, empty scan and reload passed.",lost?"Probe intercepted.":"Probe returned.");
   // The enemy departs unobserved. The original return must stay frozen
   // until the Guard deliberately rescan the planet or regain direct sight.
   await end(host);await sync("p1",1,5);
   const enemy=guest||host;
+  if(local){
+    // A second-round failure must not refresh the first round's timestamp,
+    // remove the original contacts or repeat them in the result dialog.
+    await end(enemy);await sync("p0",2,5);
+    assert(await launch(host,"w2","full",6));losses++;
+    await sync("p0",2,4);
+    assert.deepEqual(await privateReport(host,[empty,occupied]),initial);
+    await end(host);await sync("p1",2,5);
+  }
+  await act(enemy,"page",3);
+  const alerts=await enemy.locator("#cp-panel .cp-log").filter({hasText:/probe/i}).allInnerTexts();
+  assert.equal(alerts.length,losses);
+  for(const alert of alerts){
+    assert.match(alert,/shot down/i);
+    assert.doesNotMatch(alert,/Vesper|Resolute|Karsk/i);
+  }
+  await act(enemy,"page",0);
   await world(enemy,"w2");
   assert.equal(await enemy.locator("#cp-panel .cp-sightings,#cp-panel .cp-scan").count(),0);
   await act(enemy,"move","p1f0");await act(enemy,"travel","p1f0:w3");
-  await sync("p1",1,4);
-  await end(enemy);await sync("p0",2,5);
-  assert.deepEqual(await privateReport(host,[empty,occupied]),initial);
-  await launch(host,"w2","ground");await sync("p0",2,4);
-  await privateReport(host,[empty,{...occupied,round:2,fleets:0,embarked:0}]);
+  const round=local?3:2;
+  await sync("p1",round-1,4);
+  await end(enemy);await sync("p0",round,5);
+  assert.deepEqual(await privateReport(host,[empty,...seen]),initial);
+  await launch(host,"w2","ground");await sync("p0",round,4);
+  await privateReport(host,[empty,{...occupied,round,fleets:0,embarked:0}]);
   await world(host,"w1");await act(host,"move","p0f0");await act(host,"travel","p0f0:w2");
-  await sync("p0",2,3);
+  await sync("p0",round,3);
   const s=await state(host);
   assert.deepEqual(scans(s),[empty]);
   assert(history(s).every(r=>r.cleared));

@@ -118,7 +118,9 @@ test("Fog locks directly into personal maps and resolves orders only for the act
   assert.equal((await probe("a",15,"p0f0","w0")).status,403);
   assert.equal((await probe("b",15,"p1f0","w3")).error,"order");
   assert.equal((await probe("b",15,"p0f0","w0")).error,"order");
+  const roll=t.mock.method(Math,"random",()=>.5);
   const result=await map(await probe("b",15,"p1f0","w1"),"p1");
+  assert.equal(result.state.log.at(-1).probeRoll,4);
   assert.equal(result.state.ap,recovered.state.ap-1);
   assert.equal(result.state.scans[0].world,"w1");
   assert.equal(result.state.scans[0].fleets,1);
@@ -128,6 +130,20 @@ test("Fog locks directly into personal maps and resolves orders only for the act
   assert.deepEqual((await map(await call("b","read"),"p1")).state,result.state);
   assert.deepEqual((await map(await call("a","read"),"p0")).state,{...own.state,ap:own.state.ap-1});
   assert.deepEqual((await map(await call("c","read"),null)).state.scans,[]);
+  roll.mock.mockImplementation(()=>.75);
+  const forged=await W.wrap(room,"order.16",{type:"probe",fleet:"p1f0",to:"w1",die:1,probeRoll:1});
+  const lost=await map(await call("b","order",{rev:16,order:forged}),"p1");
+  const entry=lost.state.log.at(-1);
+  assert.equal(entry.probeRoll,5);
+  assert.match(entry.text,/Shot down/);
+  assert.deepEqual(lost.state,{...result.state,ap:result.state.ap-1,log:[...result.state.log,entry]});
+  assert.equal((await call("b","order",{rev:16,order:forged})).status,409);
+  assert.equal(roll.mock.callCount(),2);
+  assert.deepEqual((await map(await call("b","read"),"p1")).state,lost.state);
+  const defended=(await map(await call("a","read"),"p0")).state;
+  assert.match(defended.log.pop().text,/shot down an enemy probe/i);
+  assert.deepEqual(defended,{...own.state,ap:own.state.ap-2});
+  assert.deepEqual((await map(await call("c","read"),null)).state.log,[]);
 });
 
 test("Lobby isolates lists by seat, requires confirmation, and locks them at host launch",async t=>{

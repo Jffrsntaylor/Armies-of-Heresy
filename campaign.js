@@ -9,6 +9,7 @@ const Campaign=(()=>{
   const fogged=()=>s?.fog===true&&Array.isArray(s.sight);
   const inSight=id=>!fogged()||s.sight.includes(id);
   const fogRule="Fog of war · Only living troops on the surface or an operational fleet in orbit reveal enemies at a planet. Ownership alone gives no sight.";
+  const probeRisk="If enemy fleets are operational in orbit, they roll one D6 together. On "+F.interceptOn+"+ they shoot down the probe before it can report.";
   const fogSetting=(state,key)=>check("Fog of war",key,"1",!!state.fog)+
     msg("After Ready, see enemies only where you have troops on the ground or a fleet in orbit. Spectators see no forces.");
   const root=document.querySelector("#campaign"),box=document.querySelector("#cp-dialog");
@@ -1272,7 +1273,8 @@ const Campaign=(()=>{
         msg(limitLabel(s)+". Reserves and equipment count. Fleets cost no points. Under Forces, choose each commander’s starting planets. These limits end when play begins.")+
         msg("Only you can see your deployment until the final Ready locks it. If seats are open, the host can cover them after all seated players are ready.")+
         (s.fog?help(fogRule)+msg("An amber clock marks the last known position of an enemy. R2 · T3 means round 2, the third commander’s turn. Select that planet for the report, or choose Units → Last known positions. A new sighting replaces the old one. Checking an empty planet clears its marker. Spectators have no contact history."):"")+
-        (s.fog?msg("Reconnaissance · Spend 1 AP from an operational fleet to scan an unseen planet one route away. Only you receive the fleet, cargo and ground report. A probe leaves your fleet in place and provides no ongoing sight. Scan again to refresh it."):"")+
+        (s.fog?msg("Reconnaissance · Spend 1 AP from an operational fleet to scan an unseen planet one route away. "+probeRisk+
+          " The roll is automatic. A shoot-down alerts the defending fleets without revealing the launch point. You still spend 1 AP and keep any earlier sightings. Only you receive a successful scan. Scan again to refresh it."):"")+
       `<h3>1 · Secure orbit</h3>${msg("Each action point (AP) buys one order. Move one route or engage an enemy fleet at the same world. Broadside beats screen, screen beats intercept and intercept beats broadside.")}
       ${msg("Roll D6 plus twice attack for broadside, twice armour for screen, or attack plus armour for intercept. Add 2 for the winning tactic. A tie damages both ships. The loser takes 1 damage, or 2 when beaten by 3 or more, and retreats. Disabled fleets return home with their cargo.")}
       <h3>2 · Land and fight</h3>${msg("Hostile ships stop transfers and scoring. Select Land troops to disembark one or more units. On an empty world this claims it. Against a garrison, fight on the tabletop using Battle Mode or enter a result.")}
@@ -1371,14 +1373,21 @@ const Campaign=(()=>{
     if(a.type==="move"&&inSight(from))map.travel?.(from,a.to,player(s.turn).color);
     const text=s.log.at(-1)?.text||"Order complete.";
     if(a.type==="probe"){
-      const scan=scanAt(a.to);
-      if(!scan)return;
+      // A failed rescan can leave a valid older report on the map. Use
+      // this order's private result to decide what the probe returned.
+      const roll=s.log.at(-1)?.probeRoll,lost=roll>=F.interceptOn;
+      const scan=scanAt(a.to),source=fleet(a.fleet);
+      const check=roll?`<div class="cp-intercept" data-lost="${lost}">
+        <b>${esc(roll)}</b><div><strong>${lost?"Signal lost":"Interception evaded"}</strong>
+        <span>Defence roll · ${F.interceptOn}+ to hit</span></div></div>`:"";
+      const details=lost?help("The probe was destroyed before transmission. No new intelligence received.")+
+        (scan?msg("Your last scan from round "+scan.round+", turn "+turnNumber(scan)+" is unchanged."):""):
+        probeSummary(scan)+contactReports(sightings().filter(r=>!r.cleared&&r.world===a.to),"probe");
       map.focus(a.to);
-      prompt("Probe report",flag(world(a.to).name,"orbit")+probeSummary(scan)+
-        contactReports(sightings().filter(r=>!r.cleared&&r.world===a.to),"probe")+
-        msg(fleet(a.fleet).name+" remains at "+world(fleet(a.fleet).world).name+". "+s.ap+" AP left.")+
+      prompt(lost?"Probe shot down":"Probe report",flag(world(a.to).name,"orbit")+check+details+
+        msg(source.name+" remains at "+world(source.world).name+". "+s.ap+" AP left.")+
         button("dismiss","View planet","aim","",primary)+
-        button("go","Return to "+fleet(a.fleet).name,"ship",fleet(a.fleet).world,"cp-wide"));
+        button("go","Return to "+source.name,"ship",source.world,"cp-wide"));
     }else if(a.type==="strike"){
       prompt("Orbital strike",flag(world(selected).name,"aim")+help(text)+
         button("dismiss","Return to orders","back","",primary));
@@ -1406,8 +1415,9 @@ const Campaign=(()=>{
       select("Launch fleet","probeFrom",ships.map(f=>option(f.id,base(f),ships[0].id)).join(""));
     const target=to?flag(world(to).name,"orbit"):select("Target planet","probeTo",choices(targets,targets[0].id));
     prompt("Reconnaissance probe",from+target+
-      help("Scan enemy ships, embarked units and ground troops without moving. Only you receive the report.")+
-      msg("One scan costs 1 AP, even if the planet is empty. Later movements stay hidden."),
+      msg("Scan enemy ships, embarked units and ground troops without moving. Only you receive the report.")+
+      help(probeRisk)+
+      msg("Launch costs 1 AP even if the probe is lost or the planet is empty. Later movements stay hidden."),
       "Launch probe · 1 AP",v=>{
         const fleet=v.probeFrom||ships[0].id,destination=v.probeTo||to;
         if(!editable()||!s.ap||!F.probeTargets(s,fleet).includes(destination))
