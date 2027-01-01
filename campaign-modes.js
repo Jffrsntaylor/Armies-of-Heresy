@@ -124,7 +124,7 @@ const CampaignModes=(()=>{
         '<div class="cp-row">'+button("opening","Relief","swords","hot")+button("opening","Frontier","orbit","cold")+"</div>";
       return flag("Victory & orders","crown")+
         (s.mode==="defence"?duration:pair(duration,num("VP target","target",s.target,0,99999)))+
-        pair(num("Orders per turn","actions",s.actions,1,20),num(tow(s)?"Field support":"Orbital bonus","bonus",s.bonus,0,10))+
+        pair(num(tow(s)?"AP per turn":"Orders per turn","actions",s.actions,1,20),num(tow(s)?"Field support":"Orbital bonus","bonus",s.bonus,0,10))+
         check("Carry losses between battles","attrition","on",s.attrition)+
         msg(s.mode==="defence"?(tow(s)?"The defender wins if no invader secures the capital by the final round. Provinces earn no VP.":"The defender wins if no invader secures the capital by the final round. Planetary VP do not count."):
           (s.mode==="boarding"?"Successful raids earn 2 VP. Repelling a raid earns 1 VP.":tow(s)?"Score uncontested provinces you hold at round end.":"Score held, unblocked worlds at round end.")+

@@ -251,6 +251,7 @@ const CampaignData=(()=>{
   function preset(db,game,current=null,hot=true){
     const c={game,name:game==="tow"?"The Shattered Realms":"The Vesper Front",star:"gold",seed:451,
       roundLimit:6,target:15,actions:5,bonus:2,attrition:true,worlds:[],players:[],fleets:[],units:[]};
+    if(game==="tow")c.seasonLength=1;
     resize(c,6,"spiral","web");
     const first=current?.units.length?current:starter(db,game,0);
     addPlayer(db,c,first);

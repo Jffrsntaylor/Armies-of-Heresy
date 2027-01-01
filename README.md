@@ -74,7 +74,27 @@ Choose **New campaign → Realm** to set your season, map seed, roads, points an
 * **Capital defence** gives invaders until the last round to seize the capital with surviving regiments and drive its defenders from the settlement and field.
 * **Camp raids** awards 2 VP for a successful attack and 1 VP for repelling it. Raid the command tent to force a retreat, burn the supply wagons to break cohesion or scatter the horses to send the defending regiments home. Each raid has its own tabletop layout and three objectives in Battle Mode.
 
-A warband marches one road for 1 AP. Defeat rival warbands in a **Field battle** to open the way into the settlement. Charge beats Shield wall, Shield wall beats Flank and Flank beats Charge. A broken warband returns home to rally. **Deploy troops** captures an undefended settlement. Against a garrison, use **Fight** for a settlement battle. Holding the field grants support and allows a siege bombardment.
+#### Seasons and terrain
+
+These are campaign house rules. In **Realm**, choose a starting season and let it change every 1, 2 or 3 full rounds, or keep it fixed. New campaigns start in summer and change season every round. Older campaigns keep their season fixed. Tap the season beside the province picker for the forecast and rules.
+
+A march crosses one road. **March** shows the price on the map before you move. The destination determines the cost, and a slow road costs 2 AP instead of 1. In campaigns with only 1 AP per turn, all roads cost 1 AP.
+
+| Season | Slow roads | Field battles |
+| --- | --- | --- |
+| Spring | Into riverlands or marshes | Usual terrain bonuses |
+| Summer | None | Usual terrain bonuses |
+| Autumn | Into marshes | Flank gets an extra +1 |
+| Winter | Every road | Usual terrain bonuses |
+
+* **Snow pass** and **Mountain hold** give the province owner +1 on field battle rolls and +2 VP in settlement battles. A **Walled city** gives its owner +1 settlement VP.
+* **Heath** adds +1 to Charge, **Riverlands** adds +1 to Shield wall and **Badlands** adds +1 to Flank. Either side can use these bonuses. They add to season, defence and support bonuses. Camp raids keep their own scoring.
+* **Woodland** lets a warband with an attached regiment and control of the field **Lay ambush** for 1 AP. The first enemy to march in loses 1 cohesion and flees home if it breaks. Only one ambush can wait in a province. It ends when triggered, when the warband leaves or loses its last regiment, or when its commander next takes a turn.
+* With **Fog of war**, only the setter can see a waiting ambush. Send scouts before marching in. A successful scouting report clears the ambush. Captured scouts leave it in place.
+
+#### Warbands and settlements
+
+Defeat rival warbands in a **Field battle** to open the way into the settlement. Charge beats Shield wall, Shield wall beats Flank and Flank beats Charge. A broken warband returns home to rally. **Deploy troops** captures an undefended settlement. Against a garrison, use **Fight** for a settlement battle. Holding the field grants support and allows a siege bombardment.
 
 Supply trains carry reserves along friendly roads. Muster halls add RP, smithies reduce costs, keeps protect settlements and watchtowers aid field battles. A holy standard grants +1 Leadership on morale checks when its bearer takes part.
 
@@ -266,9 +286,9 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs tests/campaign-muster.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
+Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs tests/campaign-muster.cjs tests/campaign-fog.cjs tests/campaign-terrain.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
 
-Use `node tests/realm.cjs` to check Old World setup, field battles, raids, mounted scouts and mobile controls. Use `node tests/operations-browser.cjs` to play The Siege of Greyford and The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
+Use `node tests/realm.cjs` to check Old World setup, field battles, raids, mounted scouts and mobile controls. Run `node tests/realm-weather.cjs` for seasons, terrain, ambushes and patrols. Use `node tests/operations-browser.cjs` to play The Siege of Greyford and The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
 
 Use Node 24 to run `node --test tests/rooms.cjs` against an in-memory database. With Playwright and Chrome, run `node tests/modes-browser.cjs` for shipboard missions and defence, then `node tests/campaign-launch.cjs` after a public build to check offline upgrades. Run `node tests/fog.cjs --local` for offline handoff. The optional `node tests/lobby.cjs` checks joining, roster privacy, points limits, starting zones, hidden orders, concurrent deployments, readiness and handoff. Add `--fog` to the lobby test to check independent roster uploads and disjoint deployment areas. `node tests/live.cjs` checks shared play. `node tests/four-commanders.cjs` deploys four players simultaneously in Heresy and The Old World. `node tests/fog.cjs` checks three independent fog views and `node tests/fog-boarding.cjs` checks battle recovery and a covered seat. Run `node tests/probe.cjs` for private reconnaissance in a live room or add `--local` to check offline play. Live tests use temporary rooms on the deployed service, isolated browser profiles and synthetic armies.
 

@@ -3,7 +3,7 @@
 // Campaign sessions share only a catalogue with the builder. Save the
 // scenario, armies and counters, never resolved profiles or book content.
 const Campaign=(()=>{
-  const S=CampaignState,D=CampaignData,F=CampaignFog;
+  const S=CampaignState,D=CampaignData,F=CampaignFog,T=CampaignTerrain;
   // Only a trusted local pass-and-play device ever keeps a full fog board.
   let localBoard=null,resolving=false;
   const fogged=()=>s?.fog===true&&Array.isArray(s.sight);
@@ -783,12 +783,14 @@ const Campaign=(()=>{
       if(!S.neighbors(s,selected).includes(key)){
         notice(label("Choose a neighbouring province along a highlighted road.","Choose a linked world along a bright route."));$("#cp-world").value=selected;return;
       }
-      const f=fleet(plot),to=world(key);
+      const f=fleet(plot),to=world(key),{cost}=T.march(s,to);
+      const reason=S.error(s,{type:"move",fleet:f.id,to:key});
       $("#cp-world").value=selected;
-      prompt(label("March to ","Move to ")+to.name+"?",flag(f.name+" · 1 AP",forceIcon())+
+      prompt(label("March to ","Move to ")+to.name+"?",flag(f.name+" · "+cost+" AP",forceIcon())+
         msg(world(selected).name+" → "+to.name)+
+        (realm()?terrainPanel(to)+(reason?help("You have "+s.ap+" AP left. Choose another road or wait until next turn."):""):"")+
         `<p>${label("Field","Orbit")} · ${orbitLabel(key)}</p><p>${label("Settlement","Surface")} · ${team(player(to.owner))}</p>`+
-        msg(s.units.filter(u=>u.fleet===f.id).length+label(" units march with this warband."," units travel with this fleet.")),label("Confirm march","Confirm move"),()=>{
+        msg(s.units.filter(u=>u.fleet===f.id).length+label(" units march with this warband."," units travel with this fleet.")),reason?null:label("Confirm march","Confirm move"),()=>{
           root.classList.remove("cp-full");
           applyOrder({type:"move",fleet:f.id,to:key});
         });
@@ -862,9 +864,13 @@ const Campaign=(()=>{
     const own=s.players[seat]?.id,visible=x=>!hidden||x.player===own;
     const troops=s.units.filter(u=>visible(u)&&!u.omitted&&!u.reserve&&u.remaining);
     const zones=deploying&&lobby()&&live.info().seat>=0?CampaignMuster.allowed(s,live.info().seat).map(w=>w.id):[];
-    map.update({seed:s.seed,star:s.star,selected,links:s.links,destinations:plot?S.neighbors(s,selected):zones,worlds:s.worlds.map(w=>({
+    const destinations=plot?S.neighbors(s,selected):zones;
+    const roads=new Map(realm()&&plot?destinations.map(id=>[id,T.march(s,world(id)).cost]):[]);
+    map.update({seed:s.seed,star:s.star,selected,links:s.links,destinations,worlds:s.worlds.map(w=>({
       ...w,game:s.game,...(hidden?{site:w.site,relic:s.relics?.some(r=>r.world===w.id)}:ops.mapMeta(s,w)),fog:!inSight(w.id),color:player(w.owner)?.color||null,
       lastSeen:lastContact(w.id),scan:scanAt(w.id),
+      marchCost:roads.get(w.id)??null,affordable:roads.get(w.id)<=s.ap,
+      ambush:realm()&&!hidden&&!!T.waiting(s,w.id),
       garrisons:s.players.map(p=>({color:p.color,units:troops.filter(u=>u.world===w.id&&u.player===p.id).length})).filter(x=>x.units),
       ground:troops.filter(u=>u.world===w.id).length,
       fleets:onWorld(w.id).filter(f=>visible(f)&&f.hull).map(f=>({color:player(f.player).color,name:f.name,
@@ -883,7 +889,7 @@ const Campaign=(()=>{
       `<span><b>Round ${s.round}</b> / ${s.roundLimit}</span>
        <strong>${s.winner?outcome():team(player(s.turn))}</strong><b>${s.winner?"Final":s.ap+" / "+s.actions+" AP"}</b>`;
     $("#cp-rail").innerHTML=`<label>${icon(regionIcon())}<select id="cp-world" aria-label="${label("Select province","Select planet")}">${choices(s.worlds,selected)}</select></label>
-      <span>${label("Drag to pan","Drag to orbit")} · Pinch or scroll to zoom</span>${button("focus","Locate","aim")}`;
+      <span>${label("Drag to pan","Drag to orbit")} · Pinch or scroll to zoom</span>${realm()?seasonButton():""}${button("focus","Locate","aim")}`;
   }
   function paint(reset=false){
     if(!active()||home)return;
@@ -902,7 +908,7 @@ const Campaign=(()=>{
       !canEdit()?button("share-room",live.info().seat<0?"Choose army or watch":"Live room","share","",primary):
       encounter?button("resume","Resume battle","swords","",primary):
       s.winner?fogged()?button("page","Final standings","flag","2",primary):button("export","Export campaign","share","",primary):
-      `<span>${s.ap?`${s.ap} order${s.ap===1?"":"s"} left`:"No orders left"}</span>${button("end","End turn","next","","primary")}`;
+      `<span>${realm()?s.ap+" AP left":s.ap?`${s.ap} order${s.ap===1?"":"s"} left`:"No orders left"}</span>${button("end","End turn","next","","primary")}`;
     if(reset)$("#cp-layout").scrollTop=0;
   }
 
@@ -919,7 +925,9 @@ const Campaign=(()=>{
       msg("Use Forces to add commanders and choose each player’s starting "+label("provinces","planets")+". The last Ready locks deployments. Local fog play uses a handoff screen on one shared device.")+
       s.players.map((p,i)=>`<button type="button" data-cp="force" data-v="${p.id}" class="cp-unit">${dot(p)}<span>${esc(p.name)}</span><strong>${armyCost(i)}</strong>${icon("edit")}</button>`).join("")+
       pair(num(label("Provinces","Worlds"),"count",s.worlds.length,Math.max(3,s.players.length),12),
-        realm()?namedMenu("Season","star",{white:"Spring",gold:"Summer",red:"Autumn",blue:"Winter"},s.star):menu("Star","star",["gold","blue","white","red"],s.star))+
+        realm()?namedMenu("Starting season","star",T.seasons,s.star):menu("Star","star",["gold","blue","white","red"],s.star))+
+      (realm()?namedMenu("Season length","seasonLength",{0:"Fixed all campaign",1:"1 round",2:"2 rounds",3:"3 rounds"},s.seasonLength||0)+
+        msg(T.weather[s.star]+" "+forecastText())+button("calendar","Seasons & terrain","book","","cp-wide"):"")+
       (realm()?pair(namedMenu("Layout","layout",{spiral:"Frontier",ring:"Circuit"},layout),
         namedMenu("Roads","routes",{web:"Trade roads",ring:"Perimeter",hub:"Crossroads",custom:"Custom"},routes)):
         pair(menu("Layout","layout",["spiral","ring"],layout),menu("Routes","routes",["web","ring","hub","custom"],routes)))+
@@ -932,10 +940,11 @@ const Campaign=(()=>{
       field(label("Province name","World name"),"wname",w.name,38)+pair(realm()?namedMenu("Terrain","type",D.terrain,w.type):menu("Terrain","type",D.types,w.type),
         select("Controlled by","owner",option("","Neutral",w.owner||"")+choices(s.players,w.owner)))+
       pair(conquest()?num("Victory points","value",w.value,0,20):"",num("Defence bonus","defence",w.defence,0,10))+
-      msg(realm()?"The owner adds defence when fighting for this settlement. Terrain sets the map illustration.":"The owner adds defence to its ground score. Terrain changes the planet’s appearance.")+ops.setupWorld(s,w)+
+      (realm()?terrainPanel(w)+msg("The owner adds the settlement’s defence on top of terrain bonuses."):
+        msg("The owner adds defence to its ground score. Terrain changes the planet’s appearance."))+ops.setupWorld(s,w)+
       flag(label("Roads","Route network"),forceIcon())+
       s.worlds.filter(x=>x.id!==w.id).map(x=>check(x.name,"link",x.id,S.neighbors(s,w.id).includes(x.id))).join("")+
-      msg(realm()?"Marching along one road costs 1 AP. Every province needs a route into the realm.":"Travel costs one order per route. All worlds need a path to the network.")+
+      msg(realm()?"March costs depend on the season and the destination. Every province needs a route into the realm.":"Travel costs one order per route. All worlds need a path to the network.")+
       `<details><summary>${label("Position on map","Position in space")}</summary>${(realm()?[["x","West to east"],["y","North to south"]]:[["x","Horizontal"],["y","Orbital plane"],["z","Elevation"]]).map(([key,label])=>
         `<label>${label}<input type="range" min="-1" max="1" step=".01" name="${key}" value="${w[key]}"></label>`).join("")}</details>`;
   }
@@ -1011,6 +1020,7 @@ const Campaign=(()=>{
     if(!input.checkValidity()||!v&&input.required){notice("Please use a value within the indicated range.");paint();return;}
     switch(k){
       case "star":s.star=v;break;
+      case "seasonLength":s.seasonLength=+v;break;
       case "fog":s.fog=input.checked;break;
       case "mode":case "defender":case "capital":selected=M.change(s,k,v);break;
       case "name":s.name=v;break;
@@ -1147,6 +1157,41 @@ const Campaign=(()=>{
     <b>${encounter.type==="board"?label("Raiding ","Boarding ")+esc(fleet(encounter.enemy).name):"Battle for "+esc(world(encounter.world).name)}</b>
     ${msg("Finish the engagement to issue more orders. The strategic map shows the deployment at its start.")}
     ${battleProgress()}${canEdit()?button("resume","Resume battle","swords","",primary)+button("abandon","Abandon engagement"):""}</div>`;
+  function seasonButton(){
+    const marks={
+      white:'<path d="M12 21V10C12 5 16 3 21 3Q21 12 12 12M12 17Q3 16 3 8Q11 8 12 17"/>',
+      gold:'<circle cx="12" cy="12" r="5"/><path d="M12 1v3m0 16v3M1 12h3m16 0h3M4 4l2 2m12 12 2 2M4 20l2-2M18 6l2-2"/>',
+      red:'<path d="M3 21 16 8M8 16Q1 6 21 3Q20 22 8 16ZM12 12V9m-2 5h5"/>',
+      blue:'<path d="M12 1v22M3 6l18 12M3 18 21 6M9 3l3 3 3-3M9 21l3-3 3 3M3 10l4-1-1-4m12 14-1-4 4-1M3 14l4 1-1 4M18 5l-1 4 4 1"/>'
+    };
+    return `<button type="button" class="cp-season" data-cp="calendar" data-season="${s.star}" title="Seasons &amp; terrain">
+      <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true">${marks[s.star]}</svg>${T.seasons[s.star]}</button>`;
+  }
+  function forecastText(){
+    const next=T.forecast(s);
+    return next?T.seasons[next.star]+" begins in round "+next.round+".":
+      s.winner?"Campaign complete.":s.seasonLength?"The season holds through the final round.":"This season lasts all campaign.";
+  }
+  function ambushRule(){
+    return "Hold the woodland field with a warband and at least one attached regiment. Only one ambush can wait in a province. It ends when sprung, when the warband leaves or loses its last regiment, or at the start of its next turn. A warband at zero cohesion flees home."+
+      (s.fog?" Only the setter sees the ambush. Scouts who get through disperse it.":" Ambushes are visible to everyone while fog of war is off.");
+  }
+  function calendar(){
+    const march=s.actions===1?"With 1 AP per turn, even difficult roads cost 1 AP.":
+      "Marching costs 1 AP per road, or 2 AP on slow roads. Weather and terrain never raise the price above 2 AP.";
+    return flag("Old World house rules","book")+help(T.seasons[s.star]+" · "+forecastText())+
+      msg(march+" Seasons change only after every commander has acted.")+
+      Object.entries(T.seasons).map(([key,name])=>`<div class="cp-weather" data-season="${key}"><b>${name}</b>${T.weather[key]}</div>`).join("")+
+      "<h3>Fighting ground</h3>"+msg("Bonuses add to tactics, defence and support. Camp raids use their own scores.")+
+      ["ice","hive","desert","ocean","volcanic","gas","garden"].map(k=>`<p><b>${k==="ice"?"Snow pass &amp; Mountain hold":D.terrain[k]}</b> · ${T.effects(k)}</p>`).join("")+
+      msg(ambushRule());
+  }
+  function terrainPanel(w){
+    const {cost,reason}=T.march(s,w);
+    return `<div class="cp-terrain"><strong>${D.terrain[w.type]} · ${cost} AP to enter</strong>
+      ${reason?`<small>${reason}${s.actions===1?" · 1 AP campaign limit":""}</small>`:""}
+      ${T.effects(w.type)}${s.star==="red"?" Autumn adds +1 to Flank.":""}</div>`;
+  }
   function ordersView(){
     if(plot)return destinations(fleet(plot));
     const w=world(selected),p=player(s.turn);
@@ -1166,6 +1211,7 @@ const Campaign=(()=>{
         <div>${label("Settlement","Surface")} <strong>${team(player(w.owner))}${w.defence?" · +"+w.defence+" defence":""}</strong></div>
         <div>${label("Field","Orbit")} <strong>${orbitLabel(w.id)}</strong></div>
         ${!seen?"":`<div>${fogged()?"Your supply":"Supply"} <strong>${supplied?"Connected":player(s.viewer||p.id).home===w.id?"Home reserves":"Out of supply"}</strong></div>`}</div>`;
+    if(realm())html+=terrainPanel(w);
     if(!seen){
       const history=contactReports(sightings().filter(r=>!r.cleared&&r.world===w.id));
       const scan=scanAt(w.id),withinRange=!readOnly&&launchers(w.id).length>0;
@@ -1204,6 +1250,10 @@ const Campaign=(()=>{
           if(cargo.length)actions.push(button("land",label("Deploy troops","Land troops"),"down",f.id,enemies.length?"":"primary",!available||enemies.length));
           if(local.length)actions.push(button("embark",label("Join warband","Embark"),"up",f.id,"",!available||enemies.length));
           actions.push(button("move",label("March","Move"),forceIcon(),f.id,"",!available));
+          if(realm()&&w.type==="garden"&&!T.waiting(s,w.id)&&!enemies.length){
+            if(cargo.length)actions.push(button("ambush","Lay ambush · 1 AP","eye",f.id,"cp-recon",!available));
+            else actions.push(msg("Attach a regiment to lay an ambush."));
+          }
           if(fogged()&&F.probeTargets(s,f.id).length)
             actions.push(button("probe",label("Send scouts · 1 AP","Recon probe · 1 AP"),label("eye","aim"),f.id,"cp-recon",!available));
         }
@@ -1216,6 +1266,7 @@ const Campaign=(()=>{
       html+=`<div class="cp-vessel" style="--team:${player(f.player).color}">
         <div class="cp-line"><b>${esc(f.name)}</b><strong>${f.hull?f.hull+"/"+f.max+label(" cohesion"," hull"):label("Broken","Disabled")}</strong></div>
         <small>${team(player(f.player))} · Attack ${f.attack} · Armour ${f.armor}</small>
+        ${f.ambush?help("Ambush set · Waiting for the first enemy march until "+player(f.player).name+" takes command again."):""}
         <button class="cp-manifest" type="button" data-cp="cargo" data-v="${f.id}">${icon("shield")}${realm()&&!cargo.length?"Outriders only":cargo.length+" "+label(cargo.length===1?"regiment":"regiments","aboard")+" · "+sum(cargo)}${icon("next")}</button>
         ${actions.length?actionBar(...actions):""}</div>`;
     }
@@ -1299,7 +1350,7 @@ const Campaign=(()=>{
         " A failed patrol leaves earlier reports unchanged. The enemy learns where it caught your scouts but not where they rode from.")+
         msg("Select a province to review sightings, or open Units → Last known positions. R2 · T3 marks round 2, the third commander’s turn. A fresh report replaces old sightings."):"")+
       "<h3>1 · March and take the field</h3>"+
-      msg("A warband moves along one road for 1 action point (AP). Attached regiments march with it. Even without regiments, its outriders can scout, contest the field and cut supply roads.")+
+      msg("A warband follows one road per march. Check the destination for its action point (AP) cost. Attached regiments march with it. Even without regiments, outriders can scout, contest the field and cut supply roads.")+
       msg("Spend 1 AP to engage an enemy warband in your province. Choose a tactic and roll a D6. Add twice attack for Charge, twice armour for Shield wall or attack plus armour for Flank.")+
       msg("Charge beats shield wall, shield wall beats flank and flank beats charge. Add 2 for the winning tactic. The loser retreats and loses 1 cohesion, or 2 on a defeat by 3 or more. A draw costs both sides 1 cohesion. At zero, a warband breaks and returns home with its regiments.")+
       "<h3>2 · Take the settlement</h3>"+
@@ -1308,7 +1359,7 @@ const Campaign=(()=>{
       "<h3>3 · Rally and resupply</h3>"+
       msg("Rally a warband or replace losses at home or along a clear road through friendly provinces. "+
         (s.operations?"Use Reinforcements to call up reserves and replace fallen regiments.":"Restore fallen regiments at home under Units."))+
-      M.rules(s)+ops.rules(s)+
+      M.rules(s)+ops.rules(s)+calendar()+
       "<h3>Reading the map</h3>"+
       msg("Select a province to inspect its settlement and the warbands in the field. Drag to pan, pinch or scroll to zoom and use Locate to centre the selected province. Colours identify commanders. Open Standings for your holdings and supplies.")+
       msg(s.fog?"You can save your private journal. Spectators see no enemy positions.":"Progress saves in this browser. Open Campaigns to export a copy."));
@@ -1374,7 +1425,8 @@ const Campaign=(()=>{
         if(a.type==="board"||a.type==="ground")encounter=null;
       }
       plot=null;
-      if(a.type==="move"||a.type==="probe")selected=a.to;
+      if(a.type==="move")selected=fleet(a.fleet).world;
+      if(a.type==="probe")selected=a.to;
       if(a.type==="end"){
         unitFilter="all";
         selected=s.fleets.find(f=>f.player===s.viewer&&f.hull)?.world||s.sight[0]||player(s.turn).home;
@@ -1394,7 +1446,7 @@ const Campaign=(()=>{
     plot=null;
     const justEnded=a.type==="end";
     let focus=selected;
-    if(a.type==="move")focus=a.to;
+    if(a.type==="move")focus=next.fleets.find(f=>f.id===a.fleet).world;
     if(justEnded&&!next.winner)focus=next.fleets.find(f=>f.player===next.turn&&f.hull)?.world||player(next.turn).home;
     if(a.type==="ground"||a.type==="board"){
       const b=a.type==="board"?S.board(s,a):S.ground(s,a.world,a.enemy);
@@ -1419,7 +1471,11 @@ const Campaign=(()=>{
     box.close();paint(true);
     if(a.type==="move"&&inSight(from))map.travel?.(from,a.to,player(s.turn).color);
     const text=s.log.at(-1)?.text||"Order complete.";
-    if(a.type==="probe"){
+    if(a.type==="move"&&s.log.at(-1)?.ambushResult==="hit"){
+      map.focus(selected);
+      prompt("Woodland ambush",flag(world(a.to).name,"swords")+help(text)+
+        msg(s.ap+" AP left.")+button("dismiss","Return to map","back","",primary));
+    }else if(a.type==="probe"){
       // A failed rescan can leave a valid older report on the map. Use
       // this order's private result to decide what the probe returned.
       const roll=s.log.at(-1)?.probeRoll,lost=roll>=F.interceptOn;
@@ -1431,7 +1487,8 @@ const Campaign=(()=>{
         (scan?msg(label("Your last report from round ","Your last scan from round ")+scan.round+", turn "+turnNumber(scan)+" is unchanged."):""):
         probeSummary(scan)+contactReports(sightings().filter(r=>!r.cleared&&r.world===a.to),"probe");
       map.focus(a.to);
-      prompt(lost?label("Scouts intercepted","Probe shot down"):label("Scouts’ report","Probe report"),flag(world(a.to).name,regionIcon())+check+details+
+      prompt(lost?label("Scouts intercepted","Probe shot down"):label("Scouts’ report","Probe report"),flag(world(a.to).name,regionIcon())+check+
+        (s.log.at(-1)?.ambushResult==="foiled"?help("Your scouts foiled a woodland ambush. The enemy warband remains in the field."):"")+details+
         msg(source.name+label(" · Still at "," remains at ")+world(source.world).name+". "+s.ap+" AP left.")+
         button("dismiss",label("View province","View planet"),label("castle","aim"),"",primary)+
         button("go","Return to "+source.name,forceIcon(),source.world,"cp-wide"));
@@ -1467,7 +1524,7 @@ const Campaign=(()=>{
     prompt(label("Mounted scouts","Reconnaissance probe"),from+target+
       msg(realm()?"Send riders ahead of your warband to count enemy banners and garrison troops. Only you receive their report.":"Scan enemy ships, embarked units and ground troops without moving. Only you receive the report.")+
       help(probeRisk())+
-      msg(realm()?"Scouting costs 1 AP even if your riders are caught or the province is empty. Later movements stay hidden.":"Launch costs 1 AP even if the probe is lost or the planet is empty. Later movements stay hidden."),
+      msg(realm()?"Scouts who get through foil a waiting woodland ambush. Scouting costs 1 AP even if your riders are caught or the province is empty. Later movements stay hidden.":"Launch costs 1 AP even if the probe is lost or the planet is empty. Later movements stay hidden."),
       label("Send scouts · 1 AP","Launch probe · 1 AP"),v=>{
         const fleet=v.probeFrom||ships[0].id,destination=v.probeTo||to;
         if(!editable()||!s.ap||!F.probeTargets(s,fleet).includes(destination))
@@ -1477,7 +1534,18 @@ const Campaign=(()=>{
   }
   function destinations(f){
     const options=S.neighbors(s,f.world).map(world);
-    return flag(label("One road · 1 AP","One route · 1 AP"),forceIcon())+"<h2>"+esc(f.name)+"</h2>"+help(realm()?"Tap a neighbouring province on the map to preview the march. Select a destination below to march immediately. All attached regiments travel with the warband.":"Tap a linked world on the map to preview a jump, or move directly using the list. Embarked units travel with the fleet.")+
+    if(realm())return flag(T.seasons[s.star]+" · "+s.ap+" AP left",forceIcon())+"<h2>"+esc(f.name)+"</h2>"+
+      help("Tap a province on the map to preview a march. Choose a road below to march immediately with all attached regiments.")+
+      (f.ambush?msg("Marching ends your ambush."):"")+
+      options.map(w=>{
+        const {cost,reason}=T.march(s,w);
+        const warning=w.type==="garden"?" · Ambush possible":"";
+        return `<button type="button" class="cp-unit" data-cp="travel" data-v="${f.id}:${w.id}"${attr(cost>s.ap,"disabled")}>
+          ${dot(player(w.owner))}<span><b>${esc(w.name)}${conquest()?" · "+w.value+" VP":""}</b>
+          <small>${D.terrain[w.type]}${reason?" · "+reason:""}${warning}</small><small>Field · ${orbitLabel(w.id)}</small></span>
+          <strong>${cost} AP${cost>s.ap?"<small>Need "+(cost-s.ap)+" more</small>":""}</strong>${icon("next")}</button>`;
+      }).join("");
+    return flag("One route · 1 AP",forceIcon())+"<h2>"+esc(f.name)+"</h2>"+help("Tap a linked world on the map to preview a jump, or move directly using the list. Embarked units travel with the fleet.")+
       options.map(w=>`<button type="button" class="cp-unit" data-cp="travel" data-v="${f.id}:${w.id}">
         ${dot(player(w.owner))}<span><b>${esc(w.name)}${conquest()?" · "+w.value+" VP":""}</b><small>${label("Field","Orbit")} · ${orbitLabel(w.id)}</small></span>${icon("next")}</button>`).join("");
   }
@@ -1495,7 +1563,7 @@ const Campaign=(()=>{
       return `<section class="cp-side" style="--team:${player(ship.player).color}">
         <b>${esc(ship.name)}</b><small>${ship.hull}/${ship.max} ${label("cohesion","hull")}</small>
         <small>ATK ${ship.attack} · ARM ${ship.armor}</small>
-        ${realm()?namedMenu("Tactic",k,{broadside:"Charge",screen:"Shield wall",intercept:"Flank"},"broadside"):menu("Tactic",k,["broadside","screen","intercept"],"broadside")}
+        ${realm()?namedMenu("Tactic",k,T.tactics,"broadside"):menu("Tactic",k,["broadside","screen","intercept"],"broadside")}
         ${select("D6",roll,option("","Roll D6","")+[1,2,3,4,5,6].map(n=>option(n,n,"")).join(""))}
         <strong id="cp-${k}"></strong></section>`;
     }
@@ -1509,6 +1577,7 @@ const Campaign=(()=>{
       <g color="${player(f.player).color}">${emblem}</g><g transform="translate(300 0) scale(-1 1)" color="${player(other.player).color}">${emblem}</g>
       <path d="M110 24h80m-40-16v32M140 14l20 20m-20 0 20-20" stroke-width=".8"/></svg>`+
       pair(stance(f,"tactic","die"),stance(other,"counter","other"))+
+      (realm()?terrainPanel(world(f.world)):"")+
       ([f,other].filter(x=>L.relay(s,x.player)).map(x=>msg(x.name+label(" · +1 from watchtower"," · +1 from defence relay"))).join(""))+
       '<button type="button" id="cp-seal" class="cp-wide">Hide first order &amp; pass device</button>'+
       help(realm()?"Charge (2× attack) beats shield wall (2× armour). Shield wall beats flank (attack + armour). Flank beats charge. The winning tactic adds 2.":"Broadside (2× attack) beats screen (2× armour). Screen beats intercept (attack + armour). Intercept beats broadside. The winning tactic adds 2.")+
@@ -1535,10 +1604,12 @@ const Campaign=(()=>{
     const b=S.ground(state,e.world,e.enemy),w=state.worlds.find(w=>w.id===e.world);
     const p=state.players.find(p=>p.id===state.turn),enemy=state.players.find(p=>p.id===e.enemy);
     const orbit=S.orbit(state,e.world),owner=state.players.find(p=>p.id===orbit);
+    const defence=w.owner?T.settlement(state,w,w.owner):0;
     const briefing=(state.game==="tow"?
       (owner?owner.name+" holds the field (+"+state.bonus+" VP).":orbit?"Warbands contest the field.":"No warband holds the field."):
       owner?owner.name+" holds orbit (+"+state.bonus+" VP).":orbit?"Orbit contested.":"No fleet overhead.")+
       (w.defence&&w.owner?" "+state.players.find(p=>p.id===w.owner).name+" has +"+w.defence+" defence.":"")+
+      (defence?" "+D.terrain[w.type]+" gives "+state.players.find(p=>p.id===w.owner).name+" +"+defence+" VP.":"")+
       ops.briefing(state,e.world,e.enemy)+" "+(state.attrition?"Losses persist.":"Casualties return after this battle.");
     return {roster:p.roster,opponent:enemy.name,mission:"Battle for "+w.name,briefing,
       morale:H.morale(state,b),enemyRoster:enemy.roster,enemyForces:b.enemy,
@@ -1587,7 +1658,7 @@ const Campaign=(()=>{
       (note?help(note):"")+
       (result?help("Battle Mode recorded "+result.own+" – "+result.enemy+" VP before bonuses. "+
         result.losses.reduce((a,l)=>a+b.own.find(u=>u.source===l.source).remaining-l.remaining,0)+" friendly models lost."):
-        msg(realm()?"Enter raw victory points. Field support and defences are added automatically.":"Enter raw victory points. Orbital support and defences are added automatically.")+
+        msg(realm()?"Enter raw victory points. Terrain, field support and defences are added automatically.":"Enter raw victory points. Orbital support and defences are added automatically.")+
         pair(scores(player(s.turn).name,"own",0,b.ownBonus),scores(player(enemy).name,"other",0,b.enemyBonus)))+
       `<h3 id="cp-total"></h3>`+msg("Set the surviving model counts below. Unchanged units keep their existing damage. Wiping out a force overrides its score.")+
       (result?"":survivors(player(s.turn),b.own))+survivors(player(enemy),b.enemy)+
@@ -1615,7 +1686,7 @@ const Campaign=(()=>{
       return;
     }
     if(!draft&&s&&ops.handle(s,action,key,selected,editable()))return;
-    if(["move","travel","toggle-units","duel","land","embark","repair","replace","ground","board","manual","end","resume","abandon","note","rename"].includes(action))requireTurn();
+    if(["move","travel","ambush","toggle-units","duel","land","embark","repair","replace","ground","board","manual","end","resume","abandon","note","rename"].includes(action))requireTurn();
     switch(action){
       case "home":showHome();break;
       case "saved":{
@@ -1706,6 +1777,12 @@ const Campaign=(()=>{
       case "toggle-units":for(const x of box.querySelectorAll('[name="squad"]'))x.checked=key==="all";break;
       case "probe":planProbe(key);break;
       case "probe-here":planProbe(null,key);break;
+      case "calendar":prompt("Seasons & terrain",calendar());break;
+      case "ambush":
+        prompt("Lay a woodland ambush?",flag(fleet(key).name,"eye")+
+          help("The first enemy to march into "+world(fleet(key).world).name+" loses 1 cohesion.")+
+          msg(ambushRule()),"Lay ambush · 1 AP",()=>applyOrder({type:"ambush",fleet:key}));
+        break;
       case "move":plot=key;map.reset();paint(true);break;
       case "cancel-move":plot=null;paint(true);break;
       case "travel":{const [f,to]=key.split(":");applyOrder({type:"move",fleet:f,to});break;}
@@ -1725,7 +1802,8 @@ const Campaign=(()=>{
         const last=s.players.at(-1).id===s.turn;
         const after=s.players[(s.players.indexOf(player(s.turn))+1)%s.players.length];
         prompt(last?"Complete round "+s.round+"?":"Pass command?",
-          flag(player(s.turn).name,"flag")+msg(s.ap+" unused orders will expire.")+
+          flag(player(s.turn).name,"flag")+msg(s.ap+label(" unused AP will expire."," unused orders will expire."))+
+          (last&&T.forecast(s)?.round===s.round+1?help("Next round · "+T.weather[T.forecast(s).star]):"")+
           (last&&!conquest()?M.objective(s):
             (last?s.players.filter(p=>!fogged()||p.id===s.viewer).map(p=>`<div class="cp-line"><b>${team(p)}</b><strong>+${S.income(s,p.id)} VP</strong></div>`).join(""):"")+
             msg(last?label("Score provinces free of enemy forces.","Score unblocked worlds.")+" The campaign ends at the round limit or victory target.":"Next to act · "+after.name)),

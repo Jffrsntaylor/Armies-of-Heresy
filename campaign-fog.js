@@ -5,6 +5,7 @@
 const CampaignFog=(()=>{
   const S=typeof module==="undefined"?CampaignState:require("./campaign-state.js");
   const L=typeof module==="undefined"?CampaignLogistics:require("./campaign-logistics.js");
+  const T=typeof module==="undefined"?CampaignTerrain:require("./campaign-terrain.js");
   const object=x=>x&&typeof x==="object"&&!Array.isArray(x);
   const text=(x,n)=>typeof x==="string"&&x.trim()&&x.length<=n;
   const fields=(item,names)=>Object.fromEntries(names.split(" ").filter(k=>Object.hasOwn(item,k)).map(k=>[k,item[k]]));
@@ -129,6 +130,14 @@ const CampaignFog=(()=>{
       remember(s,next,a.to);
       entry.text=launch+recordProbe(next,a)+(entry.probeRoll?
         (fantasy?" The riders evaded enemy patrols on a roll of ":" Evaded interception on a roll of ")+entry.probeRoll+".":"");
+      const trap=fantasy&&T.waiting(next,a.to);
+      if(trap){
+        delete trap.ambush;
+        entry.text+=" Your scouts foiled a woodland ambush.";
+        entry.ambushResult="foiled";
+        next.log.push({round:s.round,player:trap.player,private:true,
+          text:"Enemy scouts foiled our ambush at "+destination+"."});
+      }
     }
     next.log.push(entry);
     S.validate(next);
@@ -213,14 +222,14 @@ const CampaignFog=(()=>{
     if(!s.fog)return structuredClone(s);
     full(s);
     const viewer=owner(s,id)?.id??null,sight=visible(s,viewer),seen=new Set(sight);
-    const v=fields(s,"name game seed star mode defender capital roundLimit target pointsLimit actions bonus attrition links round turn ap winner fog");
+    const v=fields(s,"name game seed star seasonLength mode defender capital roundLimit target pointsLimit actions bonus attrition links round turn ap winner fog");
     Object.assign(v,{viewer,sight});
     v.worlds=s.worlds.map(w=>fields(w,"id name type x y z owner value defence site"));
     const live=forces(s,viewer,seen);
     v.lastSeen=viewer?(s.sightings?.[s.players.findIndex(p=>p.id===viewer)]||[]).map(r=>fields(r,reportFields)):[];
     v.scans=viewer?(s.probes||[]).filter(r=>r.turn===viewer).map(r=>fields(r,scanFields)):[];
     v.fleets=live.fleets
-      .map(f=>fields(f,"id player name world hull max attack armor boardedRound fired"));
+      .map(f=>fields(f,"id player name world hull max attack armor boardedRound fired"+(f.player===viewer?" ambush":"")));
     v.units=live.units
       .map(u=>fields(u,"id source purchase name player world fleet max remaining points damage battles wins reserve"));
     v.players=s.players.map(p=>{
@@ -244,7 +253,7 @@ const CampaignFog=(()=>{
       relay:s.players.filter(p=>(p.id===viewer||v.fleets.some(f=>f.player===p.id))&&L.relay(s,p.id)).map(p=>p.id),
       income:viewer?S.income(s,viewer):0
     };
-    v.log=s.log.filter(e=>e.player===viewer&&e.private===true).map(e=>fields(e,"round player text probeRoll"));
+    v.log=s.log.filter(e=>e.player===viewer&&e.private===true).map(e=>fields(e,"round player text probeRoll ambushResult"));
     validateReports(v);
     return contacts(v);
   }
@@ -297,7 +306,7 @@ const CampaignFog=(()=>{
     for(const f of original){
       const next=pick.fleets.find(x=>x.id===f.id);
       check(next&&["player","name","max","hull","attack","armor"].every(k=>next[k]===f[k])&&
-        !next.boardedRound&&!next.fired,fantasy?"Keep the original warband ratings.":"Keep the original fleet ratings.");
+        !next.boardedRound&&!next.fired&&next.ambush===undefined,fantasy?"Keep the original warband ratings.":"Keep the original fleet ratings.");
       f.world=next.world;
     }
     check(Array.isArray(pick.units)&&pick.units.length&&pick.units.every(u=>u.player===p.id&&
@@ -338,7 +347,7 @@ const CampaignFog=(()=>{
     full(initial);
     check(initial.round===1&&!initial.winner&&initial.turn===initial.players[0].id&&initial.ap===initial.actions&&
       !initial.convoys?.length&&!initial.strikes?.length&&initial.players.every(p=>!p.score)&&
-      initial.fleets.every(f=>!f.boardedRound&&!f.fired&&f.hull===f.max)&&
+      initial.fleets.every(f=>!f.boardedRound&&!f.fired&&!f.ambush&&f.hull===f.max)&&
       initial.units.every(u=>!u.battles&&!u.wins&&!u.damage&&(u.reserve||u.remaining===u.max)),"Deploy before play begins.");
     check(Array.isArray(picks)&&picks.length===initial.players.length,"Check the submitted commanders.");
     const s=structuredClone(initial);
@@ -383,7 +392,7 @@ const CampaignFog=(()=>{
     check(object(a)&&!s.winner,"Choose an order in an active campaign.");
     if(a.type==="probe")return launchProbe(s,a);
     const actor=s.turn;
-    let next,report;
+    let next,report,ambushResult;
     if(a.type==="note"||a.type==="rename"){
       next=structuredClone(s);
       if(a.type==="note"){
@@ -407,7 +416,7 @@ const CampaignFog=(()=>{
       const events=next.log.splice(s.log.length);
       if(a.type==="end"){
         report=next.winner?next.winner==="draw"?"Campaign drawn.":owner(next,next.winner).name+" wins the campaign.":
-          owner(next,next.turn).name+" takes command.";
+          owner(next,next.turn).name+" takes command."+(next.star!==s.star?" "+T.seasons[next.star]+" begins. "+T.weather[next.star]:"");
         for(const e of events)if(e.player!==actor)next.log.push({...e,private:true});
       }else if(a.type==="ground"||a.type==="board")report=battleReport(s,next,a);
       else if(a.type==="space"){
@@ -423,9 +432,17 @@ const CampaignFog=(()=>{
         }else report="Orbit of "+world.name+". "+a.die+" + "+mods.own+" = "+x+" vs "+a.other+" + "+mods.enemy+
           " = "+y+". "+(x===y?"Draw. Both lose 1 hull.":x>y?"Victory. Enemy driven off.":"Defeat. Your fleet withdrew.");
       }else report=events[0]?.text||"Order complete.";
+      if(a.type==="move"&&s.game==="tow"){
+        const trap=T.waiting(s,a.to);
+        if(trap&&trap.player!==actor){
+          ambushResult="hit";
+          next.log.push({round:s.round,player:trap.player,private:true,
+            text:"Our ambush at "+where(s,a.to).name+" cost an enemy warband 1 cohesion."});
+        }
+      }
     }
     remember(s,next);
-    next.log.push({round:s.round,player:actor,text:report,private:true});
+    next.log.push({round:s.round,player:actor,text:report,private:true,...(ambushResult?{ambushResult}:{})});
     S.validate(next);
     return next;
   }

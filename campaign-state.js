@@ -6,9 +6,10 @@
 const CampaignState=(()=>{
   const L=typeof module==="undefined"?CampaignLogistics:require("./campaign-logistics.js");
   const H=typeof module==="undefined"?CampaignSupport:require("./campaign-support.js");
+  const T=typeof module==="undefined"?CampaignTerrain:require("./campaign-terrain.js");
   const types=["hive","forge","ocean","ice","desert","garden","volcanic","gas"];
   const beats={broadside:"screen",screen:"intercept",intercept:"broadside"};
-  const fieldTactics={broadside:"Charge",screen:"Shield wall",intercept:"Flank"};
+  const fieldTactics=T.tactics;
   const campTargets={bridge:"command tent",engines:"supply wagons",hangar:"horse lines"};
   const between=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
   const record=o=>o!==null&&typeof o==="object"&&!Array.isArray(o);
@@ -48,8 +49,8 @@ const CampaignState=(()=>{
     return s.worlds.reduce((n,w)=>w.owner===p&&!blocked(s,w.id,p)&&
       !s.units.some(u=>u.world===w.id&&u.player!==p&&u.remaining>0)?n+w.value:n,0);
   }
-  function log(s,text){
-    s.log.push({round:s.round,player:s.turn,text});
+  function log(s,text,details){
+    s.log.push({round:s.round,player:s.turn,text,...details});
   }
   // Starting areas constrain placement only. Once a campaign starts, orders
   // and reinforcements use the ordinary movement and supply rules.
@@ -78,6 +79,7 @@ const CampaignState=(()=>{
       H.initialize(s);
     }
     validate(s);
+    check(!s.fleets.some(f=>f.ambush),"Lay ambushes after deployment.");
     for(const p of s.players){
       const reason=zoneProblem(s,p);
       check(!reason,p.name+" · "+reason);
@@ -114,6 +116,7 @@ const CampaignState=(()=>{
       "A limited view cannot replace the campaign.");
     check(between(s.seed,-2147483648,4294967295)&&["red","gold","blue","white"].includes(s.star),
       fantasy?"Choose a season and a valid map seed.":"Choose a star and a valid system seed.");
+    check(s.seasonLength===undefined||fantasy&&between(s.seasonLength,0,3),"Invalid season length.");
     check(between(s.actions,1,20)&&between(s.bonus,0,10)&&between(s.roundLimit,1,100)&&
       between(s.target,0,99999)&&typeof s.attrition==="boolean","Check campaign limits and attrition.");
     check(s.pointsLimit===undefined||between(s.pointsLimit,0,999999),"Use a whole number from 0 to 999,999 for the army points limit.");
@@ -172,6 +175,8 @@ const CampaignState=(()=>{
         between(f.attack,0,10)&&between(f.armor,0,10),"Check the owner, location and ratings of "+f.name+".");
       check(f.hull||f.world===player(s,f.player).home,fantasy?"Routed warbands must return to their home province.":"Disabled fleets must be in home reserve.");
       if(f.boardedRound!==undefined)check(between(f.boardedRound,1,s.round),fantasy?"Invalid camp raid date.":"Invalid boarding action date.");
+      if(f.ambush!==undefined)check(f.ambush===true&&(!view||s.viewer===f.player)&&
+        T.waiting(s,f.world)===f&&T.canHide(s,f),"Invalid woodland ambush.");
     }
     for(const u of s.units){
       check(players.has(u.player)&&string(u.source,2048)&&Number.isFinite(u.points)&&
@@ -201,13 +206,14 @@ const CampaignState=(()=>{
     check([a.tactic,a.counter].every(t=>typeof t==="string"&&Object.hasOwn(beats,t)),s.game==="tow"?"Select a tactic for each warband.":"Select a tactic for each fleet.");
     const rating=(ship,stance)=>stance==="broadside"?2*ship.attack:
       stance==="screen"?2*ship.armor:ship.attack+ship.armor;
-    return {own:rating(f,a.tactic)+(beats[a.tactic]===a.counter?2:0)+L.relay(s,f.player),
-      enemy:rating(op,a.counter)+(beats[a.counter]===a.tactic?2:0)+L.relay(s,op.player)};
+    const total=(unit,tactic,counter)=>rating(unit,tactic)+(beats[tactic]===counter?2:0)+
+      L.relay(s,unit.player)+T.field(s,world(s,unit.world),unit.player,tactic);
+    return {own:total(f,a.tactic,a.counter),enemy:total(op,a.counter,a.tactic)};
   }
   function ground(s,id,enemy){
     const troops=onGround(s,id),control=orbit(s,id),owner=world(s,id)?.owner;
     const bonus=p=>(control===p?s.bonus:0)+(owner===p?world(s,id).defence:0)+
-      (s.operations?L.bastion(s,id,p)+H.bonus(s,id,p,enemy):0);
+      T.settlement(s,world(s,id),p)+(s.operations?L.bastion(s,id,p)+H.bonus(s,id,p,enemy):0);
     return {own:troops.filter(u=>u.player===s.turn),enemy:troops.filter(u=>u.player===enemy),
       ownBonus:bonus(s.turn),enemyBonus:bonus(enemy)};
   }
@@ -258,12 +264,16 @@ const CampaignState=(()=>{
       if(s.mode==="defence")finishSiegeRound(s);
       else finishScoringRound(s);
       if(s.winner)return;
+      const season=T.forecast(s);
+      if(season?.round===s.round+1)s.star=season.star;
       s.round++;
     }
     const next=s.players[first?0:index+1];
     s.turn=next.id;
     s.ap=s.actions;
-    log(s,next.name+" takes command.");
+    if(s.game==="tow")for(const f of s.fleets)if(f.player===s.turn)delete f.ambush;
+    log(s,next.name+" takes command."+(first&&s.game==="tow"&&s.seasonLength&&(s.round-1)%s.seasonLength===0?
+      " "+T.seasons[s.star]+" begins. "+T.weather[s.star]:""));
     if(s.operations)L.begin(s);
   }
   function retreat(s,f){
@@ -490,13 +500,34 @@ const CampaignState=(()=>{
       };
     }
     check(f.hull>0,fantasy?"Rally this warband before giving orders.":"Repair this fleet before giving orders.");
+    if(a.type==="ambush"){
+      check(fantasy&&w.type==="garden","Ambushes require woodland.");
+      check(!T.waiting(s,w.id),"An ambush is already waiting here.");
+      check(T.canHide(s,f),"Control the field and attach at least one living regiment to lay an ambush.");
+      return ()=>{
+        f.ambush=true;
+        log(s,f.name+" laid an ambush at "+w.name+" until the start of your next turn.");
+      };
+    }
     if(a.type==="move"){
       check(neighbors(s,w.id).includes(a.to),fantasy?"Choose a neighbouring province linked by road.":"Choose a destination one route away.");
+      const dest=world(s,a.to),march=T.march(s,dest);
+      check(s.ap>=march.cost,march.reason+" · Marching to "+dest.name+" costs "+march.cost+" AP.");
       return ()=>{
+        const trap=fantasy&&T.waiting(s,a.to);
+        if(f.ambush)delete f.ambush;
         f.world=a.to;
+        const route=f.name+(fantasy?" marched from ":" moved from ")+w.name+" to "+dest.name+
+          (fantasy?" ("+march.cost+" AP"+(march.reason?" · "+march.reason:"")+")":"");
+        if(trap&&trap.player!==f.player){
+          delete trap.ambush;
+          f.hull--;
+          log(s,route+". Woodland ambush! Lost 1 cohesion. "+(f.hull?
+            f.hull+"/"+f.max+" cohesion remaining.":retreat(s,f)+"."),{ambushResult:"hit"});
+          return;
+        }
         const warning=fantasy?". Enemy warbands block the road into the settlement.":". Hostile fleets bar landing.";
-        log(s,f.name+(fantasy?" marched from ":" moved from ")+w.name+" to "+world(s,a.to).name+
-          (blocked(s,a.to,s.turn)?warning:"."));
+        log(s,route+(blocked(s,a.to,s.turn)?warning:"."));
       };
     }
     if(a.type==="space"){
@@ -536,9 +567,10 @@ const CampaignState=(()=>{
     check(s.viewer===undefined&&s.sight===undefined&&s.intel===undefined,"Orders require the full campaign.");
     const next=structuredClone(s);
     const perform=order(next,a,false);
-    if(a.type!=="end"&&a.type!=="enable")next.ap--;
+    if(a.type!=="end"&&a.type!=="enable")next.ap-=a.type==="move"?T.march(next,world(next,a.to)).cost:1;
     perform();
     if(next.operations)H.prune(next);
+    if(next.game==="tow")for(const f of next.fleets)if(f.ambush&&!T.canHide(next,f))delete f.ambush;
     return next;
   }
   return {create,validate,zoneProblem,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply};

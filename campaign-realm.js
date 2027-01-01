@@ -379,6 +379,7 @@ const CampaignRealm=(()=>{
 
 
   const regiments=n=>n+(n===1?" regiment":" regiments");
+  const marchText=p=>"March "+p.marchCost+" AP · "+(p.affordable?"Affordable":"Not enough AP");
   function province(w){
     // Reveal dated reports only. Normalise here, before deriving label
     // size, priority or accessible content, to avoid giving away positions.
@@ -386,15 +387,40 @@ const CampaignRealm=(()=>{
     const bands=w.fog?[]:w.fleets||[];
     const marks=CampaignAtlas.markers({...w,game:"tow"});
     const text=[w.name,terrain[w.type],...marks.map(m=>m.text)];
+    // Road prices are public even across fog. An ambush comes only from
+    // the authorised live view, never inferred from old scout reports.
+    const marchCost=Number.isSafeInteger(w.marchCost)&&w.marchCost>0?w.marchCost:null;
+    const ambush=!w.fog&&w.ambush===true;
+    if(marchCost)text.push(marchText(w));
+    if(ambush)text.push("Ambush set");
     if(troops.length)text.push("Garrison · "+regiments(troops.reduce((n,t)=>n+t.units,0)));
     for(const f of bands)text.push("Warband · "+f.name+" · "+regiments(f.units));
-    return {id:w.id,name:w.name,type:w.type,x:w.x,y:w.y,color:w.color,fog:w.fog,
+    return {id:w.id,name:w.name,type:w.type,x:w.x,y:w.y,color:w.color,fog:w.fog,marchCost,affordable:w.affordable,ambush,
       marks,caption:text.join("\n"),counters:[...troops.map(t=>({color:t.color,n:t.units,shield:true})),
       ...bands.map(f=>({color:f.color,n:f.units})),...marks.filter(m=>m.n!==undefined)]};
   }
   const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*
     Math.max(0,Math.min(a.y+a.h,b.y+b.h)-Math.max(a.y,b.y));
   const contains=(b,x,y)=>b&&x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h;
+  function drawBow(c,x,y){
+    // The amber bow is also used alone for crowded phone cartouches.
+    c.save();c.translate(x,y);c.rotate(-Math.PI/4);
+    c.beginPath();c.moveTo(-2,-8);c.quadraticCurveTo(8,0,-2,8);
+    c.strokeStyle="#ffc464";c.lineWidth=1.85;c.stroke();
+    line(c,[-2,-8,-6,0,-2,8],"#ffc464",1);
+    line(c,[-7,0,8,0,5,-2,8,0,5,2],"#ffe9af",1.35);
+    c.restore();
+  }
+  function drawPrice(c,x,y,m){
+    const col=m.affordable?"#aff9c8":"#ffc1a0";
+    c.fillStyle=m.affordable?"#1d5138":"#812a1e";
+    c.fillRect(x+1,y-m.height/2,m.width-2,m.height);
+    if(m.affordable)line(c,[x+3,y,x+6,y+3,x+11,y-4],col,1.9);
+    else{
+      line(c,[x+4,y-3,x+10,y+3],col,1.9);
+      line(c,[x+4,y+3,x+10,y-3],col,1.9);
+    }
+  }
   function labels(c,points,w,h,tools,compassBox){
     const small=w<610||h<410,tight=small&&points.length>8;
     const size=small?tight||w<350?11:12:clamp(Math.round(Math.min(w,h)*.022),14,19);
@@ -404,24 +430,52 @@ const CampaignRealm=(()=>{
       const k=p.scale;
       obstacles.push({x:p.x-k*29,y:p.y-k*43,w:k*58,h:k*56});
     }
-    const priority=p=>p.active?9:p.hot?8:p.dest?7:p.body.counters.length?5:p.body.marks.length?4:1;
+    // Hover must never move the label out from underneath a pointer.
+    const priority=p=>p.active?9:p.dest?7:p.body.ambush?6:p.body.counters.length?5:p.body.marks.length?4:1;
     const ordered=points.slice().sort((a,b)=>priority(b)-priority(a));
+    // When plotting a hub that spans most of a narrow screen, reserve
+    // the second line for the march price and any alerts.
+    const crowded=tight&&w<360&&points.filter(p=>p.body.marchCost).length>6;
     const taken=[],visible=[];
     for(const p of ordered){
-      const {body,x,y,scale:k,active,hot}=p;
+      const {body,x,y,scale:k,active}=p;
       if(x<0||y<0||x>w||y>h)continue;
       const icons=body.marks.filter(m=>m.n===undefined),step=size+4;
       const max=small?active?4:tight?2:3:6;
-      const row=body.counters.slice(0,max);
-      if(body.counters.length>max)row.push({more:true,n:"+"+(body.counters.length-max)});
+      const counters=crowded&&body.marchCost?body.counters.filter(m=>m.key):body.counters;
+      const row=counters.slice(0,max);
+      if(counters.length>max)row.push({more:true,n:"+"+(counters.length-max)});
       c.font=count;
-      const cells=row.map(m=>({...m,width:Math.ceil(c.measureText(m.n).width)+(m.more?0:17)+6}));
-      const total=cells.reduce((sum,m)=>sum+m.width,0);
+      const cells=row.map(m=>{
+        const slim=small&&body.marchCost&&!m.key&&!m.more;
+        const offset=m.more?0:slim?10:17;
+        return {...m,slim,offset,width:Math.ceil(c.measureText(m.n).width)+offset+(slim?3:6)};
+      });
+      if(body.marchCost){
+        const n=body.marchCost+" AP";
+        cells.unshift({march:true,affordable:body.affordable,n,width:Math.ceil(c.measureText(n).width)+18,offset:12,height:size+5});
+      }
+      if(body.ambush){
+        const width=Math.ceil(c.measureText("Ambush").width)+24;
+        const compact=cells.reduce((sum,m)=>sum+m.width,width)>(tight||w<355?88:small?116:184);
+        cells.push({ambush:true,n:compact?"":"Ambush",width:compact?19:width,offset:17});
+      }
+      let total=cells.reduce((sum,m)=>sum+m.width,0);
       const height=size+9+(cells.length?size+6:0),start=icons.length*step;
       let best;
       c.font=font;
-      const limits=[active||hot?Math.min(w*.55,234):small?tight?76:136:166,...(small&&!tight?[92]:[]),62,44];
+      const limits=[active?Math.min(w*.55,234):small?tight?76:136:166,...(small&&!tight?[92]:[]),62,44];
+      if(body.marchCost&&small)limits.push(0);
       for(const limit of limits){
+        if(limit===0){
+          if(best)break;
+          // On a crowded hub retain the cost and alerts. Any counters
+          // that won't fit remain available by selecting the province.
+          for(let j=cells.length-1;j>=0;j--){
+            const m=cells[j];
+            if(!m.march&&!m.ambush&&!m.key){total-=m.width;cells.splice(j,1);}
+          }
+        }
         const letters=Array.from(body.name);
         let name=body.name;
         while(letters.length>2&&c.measureText(name).width>limit-start){
@@ -435,7 +489,7 @@ const CampaignRealm=(()=>{
           [-width*.22,below],[width*.22,below],[-width*.45,below],[width*.45,below],[-width*.45,above],[width*.45,above]];
         // On dense maps try the free edges of adjacent cartouches before
         // sacrificing a name. Labelled positions remain tappable.
-        if((limit===44&&!best)||(small&&!tight&&limit>=92)){
+        if((limit<=44&&!best)||(small&&!tight&&limit>=92)){
           const xs=[-width,0,width],ys=[above,below,y-height/2];
           xs.push(-width*.3,width*.3);
           for(const q of taken){
@@ -494,10 +548,14 @@ const CampaignRealm=(()=>{
       c.font=count;
       for(const m of cells){
         const col=m.color||gold;
-        if(m.key)CampaignAtlas.draw(c,m.key,dx+10,by,14,col,m.inactive,"tow");
+        if(m.march)drawPrice(c,dx,by,m);
+        else if(m.ambush)drawBow(c,dx+10,by);
+        else if(m.key)CampaignAtlas.draw(c,m.key,dx+10,by,14,col,m.inactive,"tow");
+        else if(m.slim&&m.shield)path(c,[dx+1,by-4,dx+10,by-4,dx+9,by+2,dx+5.5,by+5,dx+2,by+2],col,"#fff2d2",.75);
+        else if(m.slim)pennant(c,dx+1,by+2,col,.4);
         else if(m.shield)path(c,[dx+4,by-5,dx+16,by-5,dx+15,by+2,dx+10,by+6,dx+5,by+2],col,"#fff2d2",.75);
         else if(!m.more)pennant(c,dx+4,by+2,col,.52);
-        c.fillStyle=m.key?col:"#fff4d7";c.fillText(m.n,dx+(m.width+(m.more?0:17))/2,by);
+        c.fillStyle=m.key||m.ambush?col:"#fff4d7";c.fillText(m.n,dx+(m.width+m.offset)/2,by);
         dx+=m.width;
       }
     }
@@ -565,8 +623,9 @@ const CampaignRealm=(()=>{
       geometry=JSON.stringify([data.seed,data.star,data.links,model.worlds.map(p=>[p.id,p.type,p.x,p.y])]);
       if(journey&&(world(journey.from)?.fog||world(journey.to)?.fog))journey=null;
       const active=world(model.selected);
+      const routes=model.worlds.filter(w=>w.marchCost).map(w=>w.name+" · "+marchText(w)+(w.ambush?" · Ambush set":""));
       el.setAttribute("aria-label","Realm map. Drag or use arrow keys to pan. Use plus or minus to zoom, Home to fit. Select a province from the list."+
-        (active?" "+active.caption:""));
+        (active?" "+active.caption:"")+(routes.length?"\n"+routes.join("\n"):""));
       el.title=world(hover)?.caption||old.title;
       refresh();
     }
@@ -598,14 +657,16 @@ const CampaignRealm=(()=>{
       c.drawImage(image,x0,y0,w*mag,h*mag);
       c.save();c.translate(x0,y0);c.scale(sx,sy);
       for(const t of tracks)if(t.from===model.selected||t.to===model.selected){
-        line(c,t.points,"#7e3217",6.2);line(c,t.points,"#fff0a1",3.8);
-        c.setLineDash([6,7]);line(c,t.points,"#923e1e",2.2);c.setLineDash([]);
+        const target=world(t.from===model.selected?t.to:t.from);
+        const color=target?.marchCost?(target.affordable?"#17492e":"#952817"):"#7e3217";
+        line(c,t.points,color,6.2);line(c,t.points,"#fff0a1",3.8);
+        c.setLineDash([6,7]);line(c,t.points,color,2.2);c.setLineDash([]);
       }
       c.restore();
       const base=clamp(Math.min(w/970,h/695),.46,1.58)*Math.pow(mag,.56)*(nodes.length>=9?.82:1);
       points=nodes.map((n,i)=>{
         const body=model.worlds[i],x=x0+n.u*w*mag,y=y0+n.v*h*mag;
-        const active=n.id===model.selected,hot=hover===n.id,dest=model.destinations?.includes(n.id);
+        const active=n.id===model.selected,hot=hover===n.id,dest=!!body.marchCost||model.destinations?.includes(n.id);
         return {body,x,y,active,hot,dest,scale:base*(active?1.14:1)};
       });
       const tools={x:0,y:h-62,w:185,h:62};
@@ -620,11 +681,12 @@ const CampaignRealm=(()=>{
         c.save();c.translate(x,y);c.scale(k,k);
         wash(c,0,-8,57,body.fog?"#425564e6":"#ffedbaba");
         if(active||hot||dest||body.color){
+          const costly=body.marchCost&&!body.affordable;
           oval(c,0,4,40,17,active?"#ffdd7299":"#f5ddaa62",ink,3.4);
-          oval(c,0,4,40,17,null,active?"#ffe173":dest?"#87df9a":body.color||gold,2.3);
+          oval(c,0,4,40,17,null,active?"#ffe173":costly?"#ff9671":dest?"#87df9a":body.color||gold,2.3);
           if(active||dest){
-            oval(c,0,4,46,21,null,active?"#7e241a":"#17452d",2.2);
-            for(const i of [-1,1])path(c,[i*44,4,i*53,-2,i*53,10],active?"#861c10":"#215d40",ink,1.6);
+            oval(c,0,4,46,21,null,active||costly?"#7e241a":"#17452d",2.2);
+            for(const i of [-1,1])path(c,[i*44,4,i*53,-2,i*53,10],active||costly?"#861c10":"#215d40",ink,1.6);
           }
         }
         stronghold(c,body,seasons[model.star]||seasons.gold);

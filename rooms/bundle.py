@@ -5,7 +5,7 @@ from pathlib import Path
 
 root = Path(__file__).resolve().parents[1]
 parts = []
-for name in ("logistics", "support", "state", "fog", "wire"):
+for name in ("logistics", "support", "terrain", "state", "fog", "wire"):
     source = (root / f"campaign-{name}.js").read_text(encoding="utf-8")
     source = re.sub(r'if\(typeof module!=="undefined"\)module.exports=\w+;', "", source)
     source = re.sub(r'typeof module==="undefined"\?(\w+):require\("[^"]+"\)', r"\1", source)
