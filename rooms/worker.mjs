@@ -54,7 +54,9 @@ async function serve(req,db){
     const seats=Array(d.count).fill(null);seats[d.seat]=actor;
     const lobby=d.lobby===true;
     if(lobby&&d.locked)return error("invalid",400);
-    const initial=lobby?JSON.stringify({base:d.snapshot,entries:Array(d.count).fill(null)}):d.snapshot;
+    // Existing rooms used the presence of a list as confirmation. Only new
+    // deployment rooms require a separate signal from each seated commander.
+    const initial=lobby?JSON.stringify({base:d.snapshot,entries:Array(d.count).fill(null),deployment:d.deployment===true}):d.snapshot;
     const [_,r]=await db.batch([
       db.prepare("DELETE FROM rooms WHERE id IN (SELECT id FROM rooms WHERE expires<=? LIMIT 24)").bind(now),
       db.prepare("INSERT OR IGNORE INTO rooms(id,owner,seats,turn,locked,revision,snapshot,expires) VALUES(?,?,?,?,?,1,?,?)")
@@ -84,7 +86,11 @@ async function serve(req,db){
       if(!lobby||seats[d.seat]!==actor)return denied();
       if(typeof d.payload!=="string"||d.payload.length<50||d.payload.length>250000||
         !/^[a-zA-Z0-9+/=]+$/.test(d.payload))return error("invalid",400);
-      setup.entries[d.seat]={payload:d.payload,rev:d.rev+1};
+      if(setup.deployment&&typeof d.ready!=="boolean")return error("upgrade",400);
+      if(setup.entries[d.seat]?.ready&&d.ready!==false)return conflict();
+      const entry={payload:d.payload,rev:d.rev+1};
+      if(typeof d.ready==="boolean")entry.ready=d.ready;
+      setup.entries[d.seat]=entry;
     }else if(d.op==="claim"){
       if(seats[d.seat]||seats.includes(actor)||row.locked===1&&row.turn===d.seat)return conflict();
       seats[d.seat]=actor;
@@ -108,7 +114,13 @@ async function serve(req,db){
   }
   if(lobby){
     if(!host||d.op!=="launch"||d.locked!==false||d.turn!==row.turn)return denied();
-    if(seats.some((seat,i)=>seat&&seat!==row.owner&&!setup.entries[i]))return error("waiting",409);
+    const waiting=seats.some((seat,i)=>{
+      if(!seat)return false;
+      const entry=setup.entries[i];
+      if(setup.deployment||entry?.ready!==undefined)return !entry?.ready;
+      return seat!==row.owner&&!entry;
+    });
+    if(waiting)return error("waiting",409);
   }else if(d.op!=="write"||!summary().write)return denied();
   if(!validSnapshot(d,seats.length))return error("invalid",400);
   const r=await db.prepare("UPDATE rooms SET snapshot=?,turn=?,locked=?,revision=revision+1,expires=? WHERE id=? AND revision=? AND seats=?")

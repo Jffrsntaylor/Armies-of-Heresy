@@ -17,6 +17,24 @@
 .cp-lobby-seat small,#cp-army-preview small{display:block;color:#cec6b8}
 .cl-count{font-size:15px;color:#dad5cb;margin-top:5px}
 .cl-count b{color:#fff0ce}
+.cl-limit{font-size:15px;font-weight:650;color:var(--gold);margin-top:8px}
+.cl-limit svg,.cl-list-title svg{margin-right:5px}
+.cl-balance{font-size:14px;color:#90e1bc}
+.cp-lobby-seat[data-over=true] .cl-status,.cp-lobby .cl-over,.cl-picker .cl-over{color:#ffac95}
+.cp-lobby-seat[data-over=true],#cp-army-preview[data-over=true]{border-color:#c57764}
+.cp-deployment .cl-list-title{font:700 13px/1.3 Source,sans-serif;text-transform:uppercase;letter-spacing:1px;margin:19px 0 6px}
+.cl-destination{padding:11px 14px;background:#2c3846;border:1px solid #586878;color:#fff0ce}
+.cl-destination small{display:block;margin-top:3px}
+.cl-piece{padding-block:10px 12px;border-bottom:1px solid #c0a58038}
+.cl-piece>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cl-piece>div+div{margin-top:6px}
+.cl-piece b{font:600 16px/1.24 Source,sans-serif}
+.cl-piece small{flex:none}
+.cp-deployment select{min-height:44px;min-width:0;text-overflow:ellipsis}
+#cp-panel .cl-piece button{flex:0 0 38%;min-width:0;line-height:1.18}
+.cl-piece button span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+#cp-panel .cl-piece[data-here=true] button:disabled{opacity:1;color:#90e1bc;border-color:#365047;background:#16332855}
+.cl-piece select:focus-visible{outline:2px solid var(--gold2)}
 .cp-lobby-seat .cp-row{margin:11px 0 0}
 .cp-lobby>.cp-row{margin:15px 0 0}
 #cp-panel .cp-lobby button,#cp-dialog .cl-sources button{min-height:44px;font-size:15px;padding-inline:9px;gap:6px}

@@ -86,6 +86,7 @@ const CampaignState=(()=>{
       "Choose a star and a valid system seed.");
     check(between(s.actions,1,20)&&between(s.bonus,0,10)&&between(s.roundLimit,1,100)&&
       between(s.target,0,99999)&&typeof s.attrition==="boolean","Check campaign limits and attrition.");
+    check(s.pointsLimit===undefined||between(s.pointsLimit,0,999999),"Use a whole number from 0 to 999,999 for the army points limit.");
     function ids(rows,min,max,kind){
       check(Array.isArray(rows)&&between(rows.length,min,max),"Choose "+min+" to "+max+" "+kind+".");
       const used=new Set();

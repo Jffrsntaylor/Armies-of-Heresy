@@ -150,7 +150,7 @@ const Campaign=(()=>{
   }
   // A room uses a separate device binding. Neither invitations nor seat
   // credentials belong in the campaign, its export, or its journal.
-  let live=null,connecting=false,receiving=false,home=false,changing=false;
+  let live=null,connecting=false,receiving=false,home=false,changing=false,deploying=false;
   const lobby=()=>!!live?.info().lobby;
   const rosterRoom=CampaignLobby.create({button,option,select,msg,help,flag,team,actionBar,prompt,submit:submitArmy,problem});
   const currentSeat=()=>s.players.findIndex(p=>p.id===s.turn);
@@ -167,7 +167,7 @@ const Campaign=(()=>{
     if(live&&!receiving)live.publish(pack());
   }
   function stopLive(){
-    live?.stop();live=null;
+    live?.stop();live=null;deploying=false;
   }
   function beforeSwitch(){
     if(live?.info().sending)fail("Wait for this order to reach the room. You can still export a local copy.");
@@ -182,7 +182,8 @@ const Campaign=(()=>{
     if(!live)return;
     const a=live.info(),mine=s.players[a.seat];
     const status=!a.online?"Reconnecting…":a.sending?"Saving…":"Live";
-    const next=a.lobby?"Army setup":s.winner?"Campaign complete":canEdit()?(mine?.id===s.turn?"Your turn":"Covering "+player(s.turn).name):player(s.turn).name+" in command";
+    const phase=a.ready?.[a.seat]?"Ready":deploying?"Deploying":"Army setup";
+    const next=a.lobby?phase:s.winner?"Campaign complete":canEdit()?(mine?.id===s.turn?"Your turn":"Covering "+player(s.turn).name):player(s.turn).name+" in command";
     bar.dataset.online=String(a.online);
     bar.textContent=[status,mine?(a.owner?"Host · ":"")+mine.name:"Watching",next].join("  ·  ");
   }
@@ -204,10 +205,10 @@ const Campaign=(()=>{
     const starting=root.classList.contains("cp-mustering")&&!lobby();
     leaveDisplacedBattle();
     const sharing=box.open&&$("#cp-invite")&&!starting;
-    const picking=lobby()&&live.info().seat>=0&&$("#cp-army-choice");
+    const picking=lobby()&&live.info().seat>=0&&!live.info().ready[live.info().seat]&&$("#cp-army-choice");
     if(starting||box.open&&!sharing&&!picking&&box.querySelector("button[type=submit]"))box.close();
     s=data.state;encounter=data.encounter||null;plot=null;past=[];future=[];
-    if(starting){page=0;selected=world(data.selected)?.id||player(s.turn).home;notice("Campaign started. "+player(s.turn).name+" has command.");}
+    if(starting){deploying=false;page=0;selected=world(data.selected)?.id||player(s.turn).home;notice("Campaign started. "+player(s.turn).name+" has command.");}
     if(!world(selected)||previous.turn!==s.turn&&canEdit())
       selected=world(data.selected)?.id||player(s.turn).home;
     saveCampaign();paint(starting);
@@ -222,19 +223,29 @@ const Campaign=(()=>{
     box.close();saveCampaign();paint();
     prompt("Live play ended",help(message)+msg("Your copy is now local. Continue here or export a backup.")+button("dismiss","Return to map","back","",primary));
   }
+  const limitField=(state,key)=>num("Points limit per player",key,state.pointsLimit||0,0,999999)+
+    msg("0 means unlimited. Equipment and reserves count toward the limit. Fleets have no points cost.");
+  const limitLabel=state=>state.pointsLimit?fmt(state.pointsLimit)+" pts per player":"No points limit";
   function startSharing(){
     if(live){showRoom();return;}
     const initial=draft?{format,state:initialState(),selected,at:Date.now(),encounter:null}:pack();
     const setupRoom=!encounter&&CampaignMuster.fresh(initial.state);
     prompt("Invite friends",flag("Live campaign","share")+
-      help(setupRoom?"Open a lobby before the first turn. Each friend can choose a saved army or keep the one you prepared. You start play once everyone is ready.":
+      help(setupRoom?"Each player can choose an army, deploy fleets and troops, then mark themselves ready. The points limit is fixed when you create the lobby.":
         "Play is underway. Friends can take command of the armies on this map. To bring new lists, create a new campaign.")+
+      (setupRoom?limitField(initial.state,"roomLimit"):"")+
       msg("Anyone with your link can watch, read the campaign journal and take an open army. Only share it with people you trust.")+
       flag("Lists shared with the room","shield")+
-      initial.state.players.map(p=>`<div class="cp-line"><b>${team(p)}</b><span>${esc(p.roster.name)}</span></div>`).join("")+
+      initial.state.players.map((p,i)=>`<div class="cp-line"><b>${team(p)}</b><span>${esc(p.roster.name)} · ${fmt(CampaignMuster.points(initial.state,i))} pts</span></div>`).join("")+
+      (setupRoom?msg("Armies above the limit must be replaced before play, including those in open seats."):"")+
       select("Your army","seat",s.players.map((p,i)=>option(i,p.name,draft?0:currentSeat())).join(""))+
       msg("Only this campaign is shared. Armies and journal entries are encrypted here. Your books stay on this device. Rooms expire after 30 days without a saved change."),
-      setupRoom?"Create lobby":"Create live room",v=>connectRoom(CampaignLive.invite(),+v.seat,initial,setupRoom));
+      setupRoom?"Create lobby":"Create live room",v=>{
+        const data=structuredClone(initial);
+        if(setupRoom)data.state.pointsLimit=Number(v.roomLimit);
+        validate(data);
+        connectRoom(CampaignLive.invite(),+v.seat,data,setupRoom);
+      });
   }
   async function connectRoom(code,seat,initial,setupRoom=false){
     if(connecting)return;
@@ -256,6 +267,7 @@ const Campaign=(()=>{
       if(fromDraft)clearDraft();
       past=[];future=[];
       home=false;
+      $("#toast").hidden=true;
       saveCampaign();hideHits();mount();
       if(creating||!lobby()&&live.info().seat<0)showRoom();
     }catch(err){
@@ -285,7 +297,7 @@ const Campaign=(()=>{
       `<label>Private invitation<input id="cp-invite" value="${esc(link)}" readonly></label>`+
       actionBar(button("copy-invite","Copy link","copy","","primary"),navigator.share?button("send-invite","Share…","share"):"")+
       msg("Anyone with this link can watch and claim an open army. Your seat stays in this browser.")+
-      (a.lobby?help("Friends can claim a seat and bring a list from their browser. The host starts play from the lobby."):
+      (a.lobby?help(limitLabel(s)+". Claim a seat, choose your army and deploy it. The host starts play once everyone is ready."):
         seats+help(a.owner?"You can play for unclaimed armies. Free a seat to hand it to another device.":a.seat<0?"Choose an open army or watch the battle.":"You issue orders on your turn. Leave your army to switch devices."))+
       button("dismiss",a.lobby?"Return to lobby":a.seat<0?"Watch campaign":"Return to map","back","",primary)+
       (a.owner?button("close-room","Close room for everyone","","","cp-wide"):"")+
@@ -315,22 +327,58 @@ const Campaign=(()=>{
     if(!lobby())fail("This campaign has already started.");
     const room=live,a=room.info();
     if(!a.online||a.seat<0)fail("Reconnect and claim an army first.");
+    if(a.ready[a.seat])fail("Select Unready before changing your army.");
     // Enforce the same sharing boundary for saved and imported lists.
     const pick=selection.keep?{keep:true}:{roster:CampaignMuster.prepare(db,game,selection.roster)};
-    await room.manage("muster",a.seat,pick);
+    // Reviewing the current list should not reset a commander's positions.
+    if(a.choice?.deployment&&((pick.keep&&a.choice.keep)||
+      (pick.roster&&JSON.stringify(pick.roster)===JSON.stringify(a.choice.roster))))pick.deployment=a.choice.deployment;
+    await room.manage("muster",a.seat,{...pick,ready:false});
     if(room!==live||!lobby())return;
     if(live.info().invalid[a.seat])fail("Your army could not deploy. Choose a different list.");
-    box.close();notice("Army confirmed. The host can see your choice.");
+    box.close();showDeployment(true);
   }
-  const mayLaunch=a=>a.owner&&a.online&&!a.sending&&a.taken.every((t,i)=>!t||a.ready[i]);
+  function showDeployment(on){
+    const a=live?.info();
+    if(!a?.lobby||a.seat<0||on&&(a.ready[a.seat]||a.invalid[a.seat]))return;
+    deploying=on;
+    paint(true);
+    $("#cp-panel").scrollTop=0;$("#cp-layout").scrollTop=0;
+  }
+  async function deploymentAction(action,key,value){
+    const room=live,a=room?.info();
+    if(!a?.lobby||a.seat<0||a.sending)return;
+    const i=a.seat;
+    try{
+      if(!a.online)fail("Reconnect to arrange your deployment.");
+      if(a.ready[i]!== (action==="unready"))fail("Your readiness changed. Review your deployment.");
+      const next={...(a.choice||{keep:true}),ready:action==="ready"};
+      if(next.ready){
+        const reason=CampaignMuster.problem(s,i);
+        if(reason)fail(reason);
+      }else if(action!=="unready"){
+        if(!deploying)fail("Open your deployment first.");
+        next.deployment=rosterRoom.move(s,a,selected,action,key,value);
+      }
+      const update=room.manage("muster",i,next);
+      roomStatus();renderLobby();
+      await update;
+      if(live!==room||!lobby())return;
+      if(next.ready||action==="unready")showDeployment(false);
+    }catch(err){
+      if(live===room){paint();problem(err);}
+    }
+  }
+  const mayLaunch=a=>a.owner&&a.online&&!a.sending&&a.taken.every((t,i)=>
+    (!t||a.ready[i])&&!a.invalid[i]&&!CampaignMuster.problem(s,i));
   function launchRoom(){
     const a=live.info();
-    if(!mayLaunch(a))fail("Wait for the other commanders to confirm their armies.");
+    if(!mayLaunch(a))fail("Check all deployments and wait for every player to be ready.");
     const n=a.taken.filter(t=>!t).length;
-    prompt("Begin campaign?",flag(s.name,"flag")+
+    prompt("Begin campaign?",flag(s.name,"flag")+msg(limitLabel(s))+
       s.players.map((p,i)=>`<div class="cp-line"><b>${team(p)}</b><strong>${sum(s.units.filter(u=>u.player===p.id))}</strong></div>${msg(p.roster.name+(a.taken[i]?"":" · Open seat"))}`).join("")+
       (n?help("You will command "+n+" open "+(n===1?"army":"armies")+" until a friend takes over."):"")+
-      msg("Starting locks the lists. Friends who join later can still take an open seat or watch."),"Begin campaign",()=>{
+      msg("Starting locks the lists and deployments. Friends who join later can still take an open seat or watch."),"Begin campaign",()=>{
         if(!lobby()||a.rev!==live.info().rev||!mayLaunch(live.info()))fail("Review the latest armies before starting.");
         const start=pack();
         start.state=structuredClone(s);
@@ -346,7 +394,7 @@ const Campaign=(()=>{
     const link=$("#campaign-open");
     link.dataset.action="return-lobby";link.title="Return to lobby";link.dataset.roomSave=saved;
     link.querySelector("span").textContent="Return to lobby";
-    notice("Build or import a roster, then return to the lobby to choose it.");
+    notice(limitLabel(s)+". Build or import a roster, then return to the lobby to choose it.");
   }
   function resetLink(){
     const link=$("#campaign-open");
@@ -359,15 +407,26 @@ const Campaign=(()=>{
     loadSave(key);
   }
   function renderLobby(){
-    const a=live.info();
-    $("#cp-strip").innerHTML=flag("Army setup","shield")+"<span>"+a.taken.filter(Boolean).length+" / "+s.players.length+" seats</span>";
+    const a=live.info(),i=a.seat,busy=a.sending||!a.online;
+    if(i<0||a.ready[i]||a.invalid[i])deploying=false;
+    const count=a.taken.filter(Boolean).length;
+    $("#cp-strip").innerHTML=flag(deploying?"Deployment":"Army setup","shield")+"<span>"+a.ready.filter(Boolean).length+" / "+count+" ready</span>";
     $("#cp-tabs").innerHTML="";
     const panel=$("#cp-panel"),scroll=panel.scrollTop;
-    panel.innerHTML=rosterRoom.panel(s,a);panel.scrollTop=scroll;
-    $("#cp-foot").innerHTML=a.owner?
-      button("launch-room",mayLaunch(a)?"Begin campaign":"Waiting for armies","flag","",primary,!mayLaunch(a)):
-      a.seat<0?button("share-room","Invite friends","share","","cp-wide"):
-      button("pick-army",a.ready[a.seat]?"Change army":"Choose your army","shield","",primary,!a.online||a.sending);
+    panel.innerHTML=deploying?rosterRoom.deploy(s,a,selected):rosterRoom.panel(s,a);
+    panel.scrollTop=scroll;
+    const footer=$("#cp-foot");
+    if(i<0){
+      footer.innerHTML=button("share-room","Invite friends","share","","cp-wide");
+    }else if(a.ready[i]){
+      footer.innerHTML=button("unready","Unready","edit","",a.owner?"":"cp-wide",busy)+
+        (a.owner?button("launch-room","Begin campaign","flag","","primary",!mayLaunch(a)):"");
+    }else{
+      const reason=CampaignMuster.problem(s,i);
+      footer.innerHTML=(deploying?button("back-lobby","Lobby","back","","",a.sending):
+        button("pick-army",a.chosen[i]?"Change army":"Choose army","shield","","",busy))+
+        button("ready","Ready","check","","primary",reason||busy||a.invalid[i]);
+    }
   }
   function initialState(){
     const players=s.players.map(p=>({...p,omitted:s.units.filter(u=>u.player===p.id&&u.omitted).map(u=>u.source)}));
@@ -627,7 +686,7 @@ const Campaign=(()=>{
   function top(){
     document.title=s.name+" · Campaign";
     $("#cp-head").innerHTML=`${button("exit","Builder","back")}
-      <div class="cp-title"><small>${esc(games[game])}</small><h2>${esc(s.name)}</h2></div>
+      <div class="cp-title"><small>${esc(games[game])}${s.pointsLimit?" · "+limitLabel(s):""}</small><h2>${esc(s.name)}</h2></div>
       <div class="cp-tools"><button type="button" data-cp="share-room" title="Invite friends" aria-label="Invite friends">${icon("share")}<span>${live?"Live room":"Invite"}</span></button>
       ${draft||live?"":tool("undo","Undo last order","undo","",!!encounter||!past.length)+tool("redo","Redo order","redo","",!!encounter||!future.length)}
       ${tool("help","Campaign rules","book")}<button type="button" data-cp="library" aria-label="Campaigns">${icon("folder")}<span>Campaigns</span></button></div>`;
@@ -660,10 +719,15 @@ const Campaign=(()=>{
 
   // Setup stays editable until the first order. Roster snapshots retain
   // squad names, gear and costs even if the original army is later deleted.
+  function armyCost(i){
+    const total=CampaignMuster.points(s,i),over=s.pointsLimit&&total>s.pointsLimit;
+    return fmt(total)+" pts"+(over?`<small class="cp-excess">${fmt(total-s.pointsLimit)} over</small>`:"");
+  }
   function systemView(){
     return flag("Campaign setup","orbit")+M.setup(s)+field("Campaign name","name",s.name)+
-      msg("Use Forces to add seats for 2–4 commanders. Invite friends to choose their own armies, or play locally on one device.")+
-      s.players.map(p=>`<button type="button" data-cp="force" data-v="${p.id}" class="cp-unit">${dot(p)}<span>${esc(p.name)}</span><strong>${sum(s.units.filter(u=>u.player===p.id&&!u.omitted))}</strong>${icon("edit")}</button>`).join("")+
+      limitField(s,"pointsLimit")+
+      msg("Use Forces to add seats for 2–4 commanders. Invite friends to deploy their armies, or play locally on one device.")+
+      s.players.map((p,i)=>`<button type="button" data-cp="force" data-v="${p.id}" class="cp-unit">${dot(p)}<span>${esc(p.name)}</span><strong>${armyCost(i)}</strong>${icon("edit")}</button>`).join("")+
       pair(num("Worlds","count",s.worlds.length,Math.max(3,s.players.length),12),menu("Star","star",["gold","blue","white","red"],s.star))+
       pair(menu("Layout","layout",["spiral","ring"],layout),menu("Routes","routes",["web","ring","hub","custom"],routes))+
       `<div class="cp-seed">${num("System seed","seed",s.seed,0,4294967295)}${button("roll","Generate","dice")}</div>`+
@@ -732,6 +796,10 @@ const Campaign=(()=>{
       case "star":s.star=v;break;
       case "mode":case "defender":case "capital":selected=M.change(s,k,v);break;
       case "name":s.name=v;break;
+      case "pointsLimit":
+        s.pointsLimit=+v;
+        root.querySelectorAll("#cp-panel [data-cp=force] strong").forEach((label,i)=>label.innerHTML=armyCost(i));
+        break;
       case "roundLimit":case "target":case "actions":case "bonus":s[k]=+v;break;
       case "attrition":s.attrition=input.checked;break;
       case "operations":
@@ -824,6 +892,10 @@ const Campaign=(()=>{
         break;
       case "start":{
         const state=initialState();
+        for(const [i,p] of state.players.entries()){
+          const error=CampaignMuster.problem(state,i);
+          if(error)fail(p.name+" · "+error);
+        }
         s=state;draft=false;id=uid();page=0;unitFilter="all";
         clearDraft();session(true);saveCampaign();paint(true);return;
       }
@@ -964,7 +1036,8 @@ const Campaign=(()=>{
   }
   function guide(){
     prompt("Campaign rules",flag("Tabletop play · 2–4 players","book")+
-      help("Original campaign rules. Choose Invite friends during setup so each player can bring an army. The host starts once everyone has confirmed. In play, the active commander enters both sides’ dice and results. Other players can follow along from the map.")+
+      help("Original campaign rules. Set the points limit under System, then choose Invite friends. Each commander chooses an army, deploys fleets and units and selects Ready. The host starts play. The active commander enters both sides’ dice and results.")+
+      msg(limitLabel(s)+". Reserves and equipment count. Fleets cost no points. During deployment tap a world, then its name beside a unit or fleet. Select Unready to make changes before launch.")+
       `<h3>1 · Secure orbit</h3>${msg("Each action point (AP) buys one order. Move one route or engage an enemy fleet at the same world. Broadside beats screen, screen beats intercept and intercept beats broadside.")}
       ${msg("Roll D6 plus twice attack for broadside, twice armour for screen, or attack plus armour for intercept. Add 2 for the winning tactic. A tie damages both ships. The loser takes 1 damage, or 2 when beaten by 3 or more, and retreats. Disabled fleets return home with their cargo.")}
       <h3>2 · Land and fight</h3>${msg("Hostile ships stop transfers and scoring. Select Land troops to disembark one or more units. On an empty world this claims it. Against a garrison, fight on the tabletop using Battle Mode or enter a result.")}
@@ -1171,7 +1244,10 @@ const Campaign=(()=>{
       }
       case "continue-draft":continueDraft();break;
       case "join":joinLink();break;
-      case "pick-army":if(lobby()&&live.info().seat>=0)rosterRoom.pick(s,live.info());break;
+      case "pick-army":if(lobby()&&live.info().seat>=0&&!live.info().ready[live.info().seat])rosterRoom.pick(s,live.info());break;
+      case "deploy-army":showDeployment(true);break;
+      case "back-lobby":showDeployment(false);break;
+      case "ready":case "unready":deploymentAction(action);break;
       case "build-roster":buildRoster();break;
       case "launch-room":if(lobby())launchRoom();break;
       case "share-room":startSharing();break;
@@ -1267,7 +1343,9 @@ const Campaign=(()=>{
           "End turn",()=>applyOrder({type:"end"}));
         break;
       }
-      default:if(draft)setupAction(action,key);
+      default:
+        if(lobby()&&action.startsWith("place-"))deploymentAction(action,key);
+        else if(draft)setupAction(action,key);
     }
   }
   for(const el of [root,box])el.addEventListener("click",e=>{
@@ -1280,6 +1358,7 @@ const Campaign=(()=>{
     try{
       if(home&&x.name==="cp-edition")fromHome(x.value,showHome);
       else if(x.id==="cp-world")selectWorld(x.value);
+      else if(lobby()&&x.name?.startsWith("place-"))deploymentAction(x.name,x.dataset.v,x.value);
       else if(draft)setDraft(x);
       else if(x.name==="filter"){unitFilter=x.value;paint();}
     }catch(error){paint();problem(error);}

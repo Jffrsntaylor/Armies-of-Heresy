@@ -42,6 +42,11 @@
 .ch-empty>.icon{font-size:34px;color:var(--gold);margin-bottom:12px}
 .ch-empty p{max-width:350px;margin:9px auto 0}
 .cp-mustering #cp-tabs:empty{display:none}
+#campaign .cp-excess{display:block;font:600 14px/1.3 Source,sans-serif;color:#ffae95}
+.cp-mustering #cp-foot button{min-height:44px;flex:1;line-height:1.2;padding:7px 6px;gap:5px}
+.cp-mustering #cp-foot button.primary{flex:1.25}
+.cp-mustering #cp-foot [data-cp=launch-room]{flex:1.65}
+.cp-mustering #cp-foot button:disabled{opacity:.52}
 @media(max-width:760px){
   .ch-main{padding:12px 12px 30px}
   .ch-grid{grid-template-columns:minmax(0,1fr)}

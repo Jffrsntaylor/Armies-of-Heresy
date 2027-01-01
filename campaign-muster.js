@@ -71,16 +71,80 @@ const CampaignMuster=(()=>{
     });
   }
 
+  // The lobby's deployment has the same units as the game, including any
+  // reserves. An omitted purchase only appears on the host's draft.
+  const troops=(s,p)=>s.units.filter(u=>u.player===p.id&&!u.omitted);
+  const fleets=(s,p)=>s.fleets.filter(f=>f.player===p.id);
+  const points=(s,i)=>troops(s,s.players[i]).reduce((sum,u)=>sum+u.points,0);
+  const limitProblem=s=>s.pointsLimit===undefined||integer(s.pointsLimit,0,999999)?"":"Set the points limit from 0 to 999,999.";
+  function budget(s,i){
+    if(!s.pointsLimit)return "";
+    const over=points(s,i)-s.pointsLimit;
+    return over>0?"Over the "+s.pointsLimit+" point limit by "+over+". Choose a smaller army.":"";
+  }
+  function problem(s,i){
+    if(!integer(i,0,s.players.length-1))return "Choose an army first.";
+    const cost=limitProblem(s)||budget(s,i);
+    if(cost)return cost;
+    const p=s.players[i],army=troops(s,p);
+    const active=army.filter(u=>!u.reserve&&u.remaining>0);
+    if(!active.length)return "Deploy at least one unit on the map.";
+    if(s.mode==="defence"&&s.defender===p.id){
+      if(!s.worlds.some(w=>w.id===s.capital&&w.owner===p.id))return "Give the defender control of the capital.";
+      if(!active.some(u=>u.world===s.capital))return "Deploy a defending unit on the surface of the capital.";
+    }else if(s.mode==="defence"||s.mode==="boarding"){
+      const ships=fleets(s,p).filter(f=>f.hull>0);
+      if(!active.some(u=>ships.some(f=>f.id===u.fleet)))
+        return s.mode==="boarding"?"Embark a boarding party aboard a fleet.":"Embark an invasion force aboard a fleet.";
+    }
+    return "";
+  }
   const place=u=>u.reserve?"reserve":u.fleet?"fleet/"+u.fleet:"world/"+u.world;
+  function deployment(s,i){
+    const p=s.players[i];
+    check(integer(i,0,s.players.length-1),"Choose an army first.");
+    return {fleets:Object.fromEntries(fleets(s,p).map(f=>[f.id,f.world])),
+      units:Object.fromEntries(troops(s,p).map(u=>[u.id,place(u)]))};
+  }
+  function complete(map,rows){
+    return object(map)&&Object.keys(map).length===rows.length&&rows.every(r=>Object.hasOwn(map,r.id));
+  }
+  function deploy(s,p,plan){
+    const ships=fleets(s,p),army=troops(s,p);
+    check(object(plan)&&Object.keys(plan).length===2&&Object.hasOwn(plan,"fleets")&&Object.hasOwn(plan,"units")&&
+      complete(plan.fleets,ships)&&complete(plan.units,army),"Choose locations for all your fleets and units.");
+    const worlds=new Set(s.worlds.map(w=>w.id));
+    for(const f of ships){
+      const world=plan.fleets[f.id];
+      check(worlds.has(world),"Choose a planet for each fleet.");
+      f.world=world;
+    }
+    const bearers=new Set((s.relics||[]).map(r=>r.unit));
+    for(const u of army){
+      const to=plan.units[u.id];
+      if(to==="reserve"){
+        check(s.operations,"Enable campaign operations to use reserves.");
+        check(!bearers.has(u.id),"Keep the bearer of a relic deployed on the map.");
+        u.reserve=true;u.remaining=0;D.place(u,p.home);
+      }else{
+        check(typeof to==="string","Choose a location for each unit.");
+        if(to.startsWith("world/")&&worlds.has(to.slice(6)))D.place(u,to.slice(6));
+        else if(ships.some(f=>to==="fleet/"+f.id))D.place(u,null,to.slice(6));
+        else throw new MusterError("Choose a planet or one of your own fleets for each unit.");
+        if(u.reserve){delete u.reserve;u.remaining=u.max;}
+      }
+    }
+  }
   const signature=entry=>JSON.stringify([entry.fid,entry.report.root.name]);
   // Retain original slots when possible. For smaller forces, prioritise the
   // mission, relic bearers and a reserve before repeated garrison positions.
   function positions(s,p,old,n,carriers){
     const active=old.filter(u=>u.remaining>0);
     const ship=u=>u.fleet&&s.fleets.some(f=>f.id===u.fleet&&f.hull);
-    const priority=s.mode==="boarding"?active.filter(ship):
+    const required=s.mode==="boarding"?active.filter(ship):
       s.mode!=="defence"?active:p.id===s.defender?active.filter(u=>u.world===s.capital):active.filter(ship);
-    check(priority.length,"The original deployment has no suitable starting position for this army.");
+    // While deploying, a player can temporarily have no crew or garrison.
+    const priority=required.length?required:active.length?active:old;
     const counts=new Map();
     for(const u of priority)counts.set(place(u),(counts.get(place(u))||0)+1);
     const primary=priority.reduce((best,u)=>counts.get(place(u))>counts.get(place(best))?u:best);
@@ -160,21 +224,35 @@ const CampaignMuster=(()=>{
   }
   function apply(db,base,selections){
     return safe(()=>{
+      const invalid=limitProblem(base);
+      check(!invalid,invalid);
       S.validate(base);
       check(Array.isArray(selections)&&selections.length<=base.players.length,"Check the submitted player seats.");
       const s=structuredClone(base);
       for(const [index,submission] of selections.entries()){
         if(submission===null)continue;
-        check(object(submission)&&Object.keys(submission).length===1&&
-          (submission.keep===true||Object.hasOwn(submission,"roster")),"Confirm the offered army or choose another list.");
-        if(submission.keep)continue;
-        check(fresh(s),"Army changes close once play begins.");
-        substitute(db,s,s.players[index],submission.roster);
+        check(fresh(base),"Army changes close once play begins.");
+        check(object(submission)&&Object.keys(submission).every(k=>["keep","roster","deployment","ready"].includes(k))&&
+          Object.hasOwn(submission,"keep")!==Object.hasOwn(submission,"roster")&&
+          (!Object.hasOwn(submission,"keep")||submission.keep===true)&&
+          (!Object.hasOwn(submission,"ready")||typeof submission.ready==="boolean"),
+          "Confirm the offered army or choose another list.");
+        const p=s.players[index];
+        if(Object.hasOwn(submission,"roster")){
+          substitute(db,s,p,submission.roster);
+          const cost=budget(s,index);
+          check(!cost,cost);
+        }
+        if(Object.hasOwn(submission,"deployment"))deploy(s,p,submission.deployment);
+        if(submission.ready){
+          const reason=problem(s,index);
+          check(!reason,reason);
+        }
       }
       S.validate(s);
       return s;
     });
   }
-  return {prepare,file,describe,fresh,apply};
+  return {prepare,file,describe,fresh,points,problem,deployment,apply};
 })();
 if(typeof module!=="undefined")module.exports=CampaignMuster;

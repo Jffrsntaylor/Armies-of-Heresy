@@ -57,7 +57,8 @@ const CampaignLive=(()=>{
     const key=cryptKey(secret);
     let meta,queued,paused=false,busy=false,writing=false,stopped=false,timer,retry=0,online=false,force=false;
     let base,entries,ready,invalid;
-    const info=()=>({code,...meta,online,sending:!!queued||writing||paused,ready,invalid,original:base?.state});
+    const info=()=>({code,...meta,online,sending:!!queued||writing||paused,ready,invalid,
+      chosen:entries?.map(Boolean),choice:entries?.[meta.seat],original:base?.state});
     async function send(op,extra={}){
       const controller=new AbortController(),watch=setTimeout(()=>controller.abort(),10500);
       try{
@@ -66,7 +67,8 @@ const CampaignLive=(()=>{
         const result=await r.json();
         if(r.ok&&(Number.isSafeInteger(result.rev)||op==="close"&&result.closed))return result;
         if(result.error==="closed")throw failure("The room was closed or expired. Your last local copy is still available.","closed");
-        if(result.error==="waiting")throw failure("Wait for every seated friend to confirm their army.","waiting");
+        if(result.error==="waiting")throw failure("Every seated commander must mark their deployment ready.","waiting");
+        if(result.error==="upgrade")throw failure("Refresh the app to use deployment in this room.","upgrade");
         if(result.error==="changed"||result.error==="forbidden")
           throw failure("Another device took that action or seat first. Getting the latest map.","conflict");
         throw Error("Invalid room response");
@@ -96,6 +98,8 @@ const CampaignLive=(()=>{
         try{
           const pick=await unseal(await key,room,"army."+i+"."+item.rev,item.payload);
           if(!pick||(!pick.roster&&pick.keep!==true))throw Error("Invalid roster.");
+          if(snapshot.deployment&&(typeof pick.ready!=="boolean"||item.ready!==pick.ready))
+            throw Error("Invalid deployment status.");
           choices[i]=pick;
           const proposed=hooks.muster(base.state,choices);
           hooks.validate({...base,state:proposed});
@@ -106,7 +110,9 @@ const CampaignLive=(()=>{
         }
       }
       entries=choices;invalid=bad;
-      ready=choices.map((choice,i)=>!bad[i]&&(i===next.host||!!choice));
+      // A saved army and a final deployment are distinct. Rooms created
+      // before deployment support keep their previous confirmation semantics.
+      ready=choices.map((choice,i)=>!bad[i]&&(choice?.ready??(!snapshot.deployment&&(i===next.host||!!choice))));
       return {...base,state};
     }
     const diff=(a,b)=>!a||a.write!==b.write||a.seat!==b.seat||a.lobby!==b.lobby||String(a.taken)!==String(b.taken);
@@ -185,11 +191,11 @@ const CampaignLive=(()=>{
     async function start(data,seat,lobby=false){
       if(data){
         const snapshot=await seal(await key,room,1,data);
-        meta=await send("create",{seat,count:data.state.players.length,snapshot,lobby,...publicFields(data)});
+        meta=await send("create",{seat,count:data.state.players.length,snapshot,lobby,deployment:lobby,...publicFields(data)});
         if(lobby){
           if(!meta.lobby)throw Error("Campaign setup is unavailable. Please try again.");
           base=structuredClone(data);
-          entries=meta.taken.map(()=>null);invalid=entries.map(()=>false);ready=entries.map((_,i)=>i===seat);
+          entries=meta.taken.map(()=>null);invalid=entries.map(()=>false);ready=entries.map(()=>false);
         }
       }else{
         const result=await send("read");
@@ -201,15 +207,20 @@ const CampaignLive=(()=>{
     async function manage(op,seat,data){
       if(queued||writing||paused)throw Error("Wait for the current order to finish saving.");
       paused=true;
-      const requested=meta.rev,wasLobby=meta.lobby;
+      const requested=meta.rev,wasLobby=meta.lobby,pendingPick=entries?.[seat];
       try{
         while(busy)await new Promise(r=>setTimeout(r,40));
         if(stopped||queued)throw Error("Please reopen the live room.");
-        for(let attempt=0;attempt<3;attempt++){
+        if(op==="muster"&&meta.rev!==requested&&JSON.stringify(pendingPick)!==JSON.stringify(entries?.[seat]))
+          throw Error("This army changed on another tab. Review the latest deployment.");
+        const attempts=wasLobby?meta.taken.length+1:1;
+        for(let attempt=0;attempt<attempts;attempt++){
           if(stopped||meta.lobby!==wasLobby)throw Error("Campaign setup has changed.");
           const extra={seat};
           if(op==="muster"){
             if(!meta.lobby||meta.seat!==seat||seat<0)throw Error("Claim an army before choosing a list.");
+            if(typeof data.ready!=="boolean")throw Error("Check your deployment status.");
+            extra.ready=data.ready;
             const choices=entries.slice();choices[seat]=data;
             const proposal={...base,state:hooks.muster(base.state,choices)};
             hooks.validate(proposal);
@@ -234,7 +245,7 @@ const CampaignLive=(()=>{
             meta=next;online=true;hooks.receive(updated);
             const free=op==="claim"&&!next.taken[seat]&&next.seat<0;
             const unchanged=op==="muster"&&next.seat===seat&&JSON.stringify(oldPick)===JSON.stringify(entries?.[seat]);
-            if(next.lobby&&next.rev>previous&&(free||unchanged)&&attempt<2)continue;
+            if(next.lobby&&next.rev>previous&&(free||unchanged)&&attempt+1<attempts)continue;
             throw error;
           }
           if(stopped)return;

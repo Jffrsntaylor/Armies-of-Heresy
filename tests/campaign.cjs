@@ -59,9 +59,11 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
   await snap("fullscreen");
   await act("full");
   await field("name").fill("Siege of Vesper");await field("name").blur();
+  await field("pointsLimit").fill("755");await field("pointsLimit").blur();
   await field("roundLimit").fill("1");await field("roundLimit").blur();
   await p.reload();
   assert.equal(await field("name").inputValue(),"Siege of Vesper");
+  assert.equal(await field("pointsLimit").inputValue(),"755");
   assert.equal(await field("roundLimit").inputValue(),"1");
   await tab(3);
   await field("commander").selectOption("p0");
@@ -69,6 +71,7 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
   await act("start");
   const init=await state();
   assert.equal(init.state.name,"Siege of Vesper");
+  assert.equal(init.state.pointsLimit,755);
   assert.equal(init.state.players[0].omitted.length,1);
   assert.equal(init.state.units.filter(u=>u.player==="p0").length,6);
   assert(await el('[data-cp="land"]').isDisabled());
@@ -126,6 +129,7 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
   await p.waitForSelector("#cp-error:not(:empty)");
   await p.setInputFiles("#cp-import",{name:"copy.campaign.json",mimeType:"application/json",buffer});
   await p.waitForSelector("#cp-dialog",{state:"hidden"});
+  assert.equal((await state()).state.pointsLimit,755);
   assert.equal((await state()).state.winner,"p0");
   await act("exit");
   assert.equal(await p.evaluate(()=>JSON.stringify(army)),before);

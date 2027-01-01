@@ -220,3 +220,170 @@ test("All supported army catalogues field every purchase in a live seat",()=>{
   assert.equal(lists,98);
   assert.equal(cards,4997);
 });
+
+test("The draft counts each deployed card and reserve, excludes omitted units and never charges for fleets",()=>{
+  const c=vesper(),army=units(c,"p0");
+  c.fleets.push(D.fleet(c.players[0],1));
+  const reserve=army.find(u=>u.reserve);
+  assert.equal(M.points(c,0),755);
+  assert.equal(M.problem(c,0),"");
+  c.pointsLimit=755-reserve.points;
+  assert.match(M.problem(c,0),/limit/);
+  reserve.omitted=true;
+  assert.equal(M.problem(c,0),"");
+  assert.equal(M.points(c,0),c.pointsLimit);
+  assert.equal(Object.hasOwn(M.deployment(c,0).units,reserve.id),false);
+  c.units=c.units.filter(u=>!u.omitted);
+  c.players[0].omitted=[reserve.source];
+  const s=S.create(c),ready={keep:true,ready:true,deployment:M.deployment(s,0)};
+  assert.deepEqual(M.apply(fifth,s,[ready]),s);
+  assert.equal(M.points(s,0),c.pointsLimit);
+});
+
+test("Budget validation covers placeholders, custom points and the exact limit without trusting submitted totals",()=>{
+  const s=S.create(vesper());
+  const r=guard();
+  r.limit=1;r.points=0;r.units[2].extras.push({name:"Fuel",qty:2,cost:5});
+  const offer=picked(r);
+  for(const limit of [undefined,0,1260,999999]){
+    s.pointsLimit=limit;
+    const next=M.apply(fifth,s,[null,{...offer,ready:true}]);
+    assert.equal(M.points(next,1),1260);
+    assert.equal(M.problem(next,1),"");
+  }
+  s.pointsLimit=1259;
+  for(const choice of [offer,{...offer,ready:false},{...offer,ready:true}])
+    assert.throws(()=>M.apply(fifth,s,[null,choice]),/limit by 1/);
+  s.pointsLimit=70;
+  assert.match(M.problem(s,0),/limit/);
+  assert.deepEqual(M.apply(fifth,s,[null,{keep:true,ready:false}]),s);
+  assert.throws(()=>M.apply(fifth,s,[{keep:true,ready:true}]),/limit/);
+  const accepted=M.apply(fifth,s,[{...picked(single()),ready:true},null]);
+  assert.equal(M.points(accepted,0),70);
+  assert.equal(M.problem(accepted,0),"");
+  assert.match(M.problem(accepted,1),/limit/);
+  for(const invalid of [-1,"1250",null,0.5,1000000,NaN,Infinity,false,[]]){
+    s.pointsLimit=invalid;
+    assert.match(M.problem(s,0),/limit/);
+    assert.throws(()=>M.apply(fifth,s,[null,null]),/limit/);
+  }
+});
+
+test("A deployment is a complete map of the player's own pieces, with no powers to change strength or ownership",()=>{
+  const s=S.create(vesper()),before=save(s);
+  const original=M.deployment(s,0);
+  assert.deepEqual(original.fleets,{p0f0:"w1"});
+  assert.equal(original.units.p0u6,"reserve");
+  assert.equal(original.units.p0u4,"fleet/p0f0");
+  const post=deployment=>M.apply(fifth,s,[{keep:true,deployment,ready:false}]);
+  for(const malformed of [null,[],{},[original],{...original,player:"p1"},
+    {...original,units:[]},{...original,units:null},{...original,fleets:null}])
+    assert.throws(()=>post(malformed));
+  for(const edit of [
+    d=>delete d.units.p0u1,d=>delete d.fleets.p0f0,d=>d.units.p1u0="world/w2",d=>d.fleets.p1f0="w4",
+    d=>{delete d.units.p0u1;d.units.p1u0="world/w3";},
+    d=>{delete d.fleets.p0f0;d.fleets.p1f0="w3";},
+    d=>d.units.p0u1="fleet/p1f0",d=>d.units.p0u1="fleet/p0f0/extra",d=>d.units.p0u1="world/w99",
+    d=>d.units.p0u1="world/w3/fleet/p0f0",d=>d.units.p0u1="omit",d=>d.units.p0u1="w3",
+    d=>d.units.p0u1=null,d=>d.units.p0u1=["reserve"],d=>d.units.p0u1={world:"w2",remaining:999},
+    d=>d.fleets.p0f0="world/w2",d=>d.fleets.p0f0=["w2"],d=>d.fleets.p0f0="w99",
+    d=>d.units.p0u4="reserve",d=>d.units=Object.fromEntries([...Object.entries(d.units),["__proto__","w1"]])
+  ]){
+    const d=save(original);edit(d);
+    assert.throws(()=>post(d),String(edit));
+  }
+  for(const submission of [{keep:true,ready:1},{keep:true,ready:null},{keep:true,ready:"true"},
+    {ready:true},{keep:false,roster:guard()},{deployment:original},{keep:true,owner:"p1"}])
+    assert.throws(()=>M.apply(fifth,s,[submission]));
+  assert.deepEqual(s,before);
+  assert.throws(()=>M.apply(fifth,S.apply(s,{type:"end"}),[{keep:true,deployment:original}]),/play begins/);
+  assert.throws(()=>M.apply(fifth,S.create(D.preset(fifth,"fifth")),[{keep:true,deployment:original}]),/operations/);
+});
+
+test("Vesper deployment preserves the relic, other commander, map and strength when reseating the reserve",()=>{
+  const s=S.create(vesper()),before=save(s);
+  const d=M.deployment(s,0);
+  d.fleets.p0f0="w2";
+  d.units.p0u1="reserve";d.units.p0u4="world/w3";d.units.p0u6="fleet/p0f0";
+  const next=M.apply(fifth,s,[{keep:true,deployment:d,ready:true}]);
+  assert.deepEqual(s,before);
+  assert.deepEqual(M.deployment(next,0),d);
+  assert.deepEqual(M.deployment(next,1),M.deployment(s,1));
+  assert.deepEqual(units(next,"p1"),units(s,"p1"));
+  for(const field of ["players","worlds","relics","log","links","ap","turn"])
+    assert.deepEqual(next[field],s[field]);
+  assert.equal(next.units[1].remaining,0);
+  assert.equal(next.units[1].world,"w0");
+  assert.equal(next.units[6].remaining,next.units[6].max);
+  assert.equal(next.units[6].reserve,undefined);
+  assert.equal(next.units[6].world,null);
+  assert.equal(next.relics[0].unit,next.units[4].id);
+  assert.equal(M.points(next,0),M.points(s,0));
+  assert.equal(M.fresh(next),true);
+  assert.equal(S.validate(save(next)),true);
+});
+
+test("Four seats may edit independently while the defender keeps its capital and embarked units follow their own fleet",()=>{
+  const c=D.preset(fifth,"fifth");
+  for(let i=0;i<2;i++)D.addPlayer(fifth,c,D.starter(fifth,"fifth",i));
+  c.fleets.push(D.fleet(c.players[3],1));
+  D.setMode(c,"defence","p2","w5");
+  c.worlds[5].owner="p0";
+  assert.match(M.problem(c,2),/control/);
+  c.worlds[5].owner="p2";
+  const base=S.create(c),deploy=M.deployment(base,3);
+  deploy.fleets.p3f0="w2";deploy.fleets.p3f1="w4";
+  deploy.units.p3u0="fleet/p3f1";deploy.units.p3u1="world/w3";
+  const guest={keep:true,deployment:deploy,ready:true};
+  const initial=M.apply(fifth,base,[null,null,null,guest]);
+  const resubmitted=M.apply(fifth,base,[picked(guard()),picked(single()),{keep:true,ready:true},guest]);
+  assert.deepEqual(M.deployment(resubmitted,3),deploy);
+  assert.deepEqual(units(initial,"p3"),units(resubmitted,"p3"));
+  assert.deepEqual(M.deployment(resubmitted,2),M.deployment(base,2));
+  assert.equal(resubmitted.worlds[5].owner,"p2");
+});
+
+for(const [game,db] of Object.entries(window.catalogues)){
+  test(game+" deploys newly chosen armies in every mode and checks scenario requirements at Ready",()=>{
+    for(const mode of ["conquest","defence","boarding"]){
+      const c=D.preset(db,game);
+      D.setMode(c,mode);H.defaults(c);c.pointsLimit=1500;
+      const base=S.create(c);
+      const choice=picked(example(db,game));
+      const preview=M.apply(db,base,[choice,choice]);
+      const submissions=preview.players.map((p,i)=>{
+        const d=M.deployment(preview,i);
+        const ids=Object.keys(d.units),fleet=Object.keys(d.fleets)[0];
+        const place=value=>{for(const id of ids)d.units[id]=value;};
+        const offer={...choice,deployment:d,ready:false};
+        const submit=ready=>M.apply(db,base,[...Array(i).fill(null),{...offer,ready}]);
+        place("reserve");
+        const pending=submit(false);
+        assert.equal(M.fresh(pending),true);
+        assert.equal(M.points(pending,i),M.points(preview,i));
+        assert.match(M.problem(pending,i),/Deploy/);
+        assert.throws(()=>submit(true),/Deploy/);
+        place("world/w5");
+        if(mode!=="conquest"){
+          const reason=mode==="boarding"?/boarding/:p.id===base.defender?/capital/:/invasion/;
+          assert.match(M.problem(submit(false),i),reason);
+          assert.throws(()=>submit(true),reason);
+        }
+        d.fleets[fleet]="w4";
+        d.units[ids[0]]="fleet/"+fleet;
+        d.units[ids[1]]="reserve";
+        if(p.id===base.defender)d.units[ids[2]]="world/"+base.capital;
+        return {...offer,ready:true};
+      });
+      const launched=save(M.apply(db,base,submissions));
+      for(const i of [0,1]){
+        assert.equal(M.problem(launched,i),"");
+        assert.deepEqual(M.deployment(launched,i),submissions[i].deployment);
+        checkArmy(db,launched,launched.players[i]);
+      }
+      assert.equal(S.validate(launched),true);
+      if(mode==="boarding")
+        assert.equal(S.error(launched,{type:"board",fleet:"p0f0",enemy:"p1f0",deck:"bridge"}),"");
+    }
+  });
+}

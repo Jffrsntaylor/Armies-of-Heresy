@@ -12,13 +12,19 @@ const submit=p=>p.click("#cp-dialog[open] [type=submit]");
 const seat='.cp-lobby-seat[data-seat="1"]';
 const taken=seat+'[data-taken="true"]';
 const ready=taken+'[data-ready="true"]';
+const choosing=taken+'[data-ready="false"][data-chosen="true"]';
+const hostSeat='.cp-lobby-seat[data-seat="0"]';
+const limit=1259;
+const place=(name,id)=>'[name="place-'+name+'"][data-v="'+id+'"]';
+const foot=(p,a)=>p.click('#cp-foot [data-cp="'+a+'"]');
+const watchOnly=["claim","release","pick-army","build-roster","launch-room","end","move","deploy-army","ready","unready"];
 const rosterStore=p=>p.evaluate(()=>JSON.parse(localStorage["armies-of-heresy.v1"]));
 const state=p=>p.evaluate(()=>{
   const prefix="armies-of-heresy.campaign.v1.";
   return JSON.parse(localStorage[prefix+sessionStorage[prefix+"open.id"]]).state;
 });
 const fit=async p=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll(
-  "#campaign,#cp-home,#cp-layout,#cp-panel,#cp-foot,.cp-lobby,.cp-lobby-seat,#cp-dialog[open],#cp-dialog[open] .cp-content,#cp-army-preview")]
+  "#campaign,#cp-home,#cp-layout,#cp-panel,#cp-foot,.cp-lobby,.cp-lobby-seat,.cp-deployment,.cl-piece,#cp-dialog[open],#cp-dialog[open] .cp-content,#cp-army-preview")]
   .filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>x.id||x.className)),[]);
 const unavailable=async(p,actions)=>{
   for(const a of actions)assert.equal(await p.locator('[data-cp="'+a+'"]:visible:enabled').count(),0,a);
@@ -26,6 +32,53 @@ const unavailable=async(p,actions)=>{
 const file=roster=>({name:"column.army.json",mimeType:"application/json",
   buffer:Buffer.from(JSON.stringify({format:"armies/v1",...roster}))});
 const privateData=/PRIVATE-|Each brass stud|Bastonne’s Sappers|"(codex|inscriptions|profiles|books|pages)":/;
+
+// Verify synchronisation from the actual saved map. No test-only app hooks.
+const arrived=(p,positions)=>p.waitForFunction(expected=>{
+  const prefix="armies-of-heresy.campaign.v1.";
+  const s=JSON.parse(localStorage[prefix+sessionStorage[prefix+"open.id"]]).state;
+  return Object.entries(expected).every(([id,location])=>{
+    const u=s.units.find(u=>u.id===id);
+    return (u?u.fleet||u.world:s.fleets.find(f=>f.id===id)?.world)===location;
+  });
+},positions,{polling:200});
+
+async function deploy(host,guest,watcher){
+  for(const [p,other] of [[host,"p1"],[guest,"p0"]]){
+    await p.waitForSelector("#cp-panel .cp-deployment");
+    await p.waitForSelector("#cp-dialog",{state:"hidden"});
+    assert.equal(await p.locator('.cl-piece[data-id^="'+other+'"]').count(),0);
+    assert.equal(await p.locator('select[name=place-unit] option[value^="fleet/'+other+'"]').count(),0);
+    await fit(p);
+  }
+  await watcher.waitForSelector(choosing);
+  await watcher.locator(hostSeat+'[data-ready="false"][data-chosen="true"]').filter({hasText:"Home Guard"}).waitFor();
+  await unavailable(watcher,watchOnly);
+  assert.equal(await watcher.locator('[name^="place-"],[data-cp^="place-"]').count(),0);
+  const deployed=await state(guest);
+  const squad=name=>deployed.units.find(u=>u.player==="p1"&&u.name===name).id;
+  const levy=squad("Winter Levy"),section=squad("First Section");
+  await guest.selectOption("#cp-world","w4");
+  await guest.waitForSelector('.cp-deployment[data-selected="w4"]');
+  assert.match(await guest.getAttribute("#cp-chart canvas","aria-label"),/Ilex/);
+  await Promise.all([
+    host.selectOption(place("fleet","p0f0"),"w2"),
+    guest.tap('[data-cp=place-fleet][data-v="p1f0"]')
+  ]);
+  const fleets={p0f0:"w2",p1f0:"w4"};
+  await Promise.all([host,guest,watcher].map(p=>arrived(p,fleets)));
+  await guest.selectOption(place("unit",levy),"fleet/p1f0");
+  await arrived(guest,{[levy]:"p1f0"});
+  await guest.tap('[data-cp=place-unit][data-v="'+section+'"]');
+  const positions={...fleets,[levy]:"p1f0",[section]:"w4"};
+  await Promise.all([host,guest,watcher].map(p=>arrived(p,positions)));
+  await foot(host,"back-lobby");await host.waitForSelector(choosing);
+  await foot(guest,"ready");await host.waitForSelector(ready);
+  await unavailable(host,["launch-room"]);
+  await foot(host,"ready");
+  await host.waitForSelector("[data-cp=launch-room]:enabled");
+  return positions;
+}
 
 async function editArmy(p,example){
   await p.click("#cp-panel [data-cp=build-roster]");
@@ -76,10 +129,14 @@ async function main(){
     const hostStore=await rosterStore(host);
     await act(host,"new");
     const title='#campaign [name="name"]';
+    const cap=host.locator('#campaign [name="pointsLimit"]');
+    assert.equal(Number(await cap.inputValue()),0);
+    await cap.fill(String(limit));await cap.blur();
     await host.fill(title,"Karsk Watch");await host.locator(title).blur();
     await act(host,"exit");await host.click("#campaign-open");
     await act(host,"continue-draft");
     assert.equal(await host.inputValue(title),"Karsk Watch");
+    assert.equal(await cap.inputValue(),String(limit));
     await act(host,"share-room");await submit(host);
     await host.waitForSelector("#cp-invite");
     const invite=new URL(await host.inputValue("#cp-invite"));
@@ -89,7 +146,9 @@ async function main(){
     assert(device&&secret?.length===64);
     await act(host,"dismiss");
     await host.waitForSelector(".cp-lobby");
-    assert.match(await host.innerText('.cp-lobby-seat[data-seat="0"]'),/Imperial Guard/);
+    assert.match(await host.innerText(hostSeat),/Imperial Guard/);
+    assert.equal(await host.getAttribute(hostSeat,"data-ready"),"false");
+    assert.equal((await state(host)).pointsLimit,limit);
     await act(guest,"join");
     await guest.fill('#cp-dialog [name="invite"]',invite.origin+invite.pathname);
     await submit(guest);
@@ -104,22 +163,31 @@ async function main(){
     await watcher.goto(base?invite.href:entry+invite.search+invite.hash,{waitUntil:"commit"});
     await watcher.waitForSelector(taken,{timeout:95000});
     assert(!new URL(watcher.url()).hash);
-    await unavailable(watcher,["claim","release","pick-army","build-roster","launch-room","end","move"]);
+    await unavailable(watcher,watchOnly);
     await Promise.all([host,guest,watcher].map(fit));
     console.log("Guard draft restored, invitation pasted on phone, tablet watching and launch held for an unready player.");
 
     const {store,list,points}=await editArmy(guest,example);
+    assert.equal(points,limit.toLocaleString("en-US"));
     await guest.click("#cp-panel [data-cp=pick-army]");
     assert(!(await guest.locator("#cp-army-choice option").allTextContents()).includes(store.lists.find(r=>r.game==="hh").name));
     await guest.setInputFiles("#cp-army-file",file({...example,game:"hh"}));
     await guest.waitForSelector("#cp-error:not(:empty)");
     assert(await guest.isDisabled("#cp-dialog [type=submit]"));
+    const over=structuredClone(list);
+    over.name="PRIVATE-Over budget";
+    over.units[0].extras[0].cost++;
+    await guest.setInputFiles("#cp-army-file",file(over));
+    await guest.waitForSelector('#cp-army-preview[data-over="true"] .cl-over');
+    assert(await guest.isDisabled("#cp-dialog [type=submit]"));
+    await fit(guest);
     await guest.setInputFiles("#cp-army-file",file({...example,name:"PRIVATE-Preview file"}));
     await guest.locator("#cp-army-preview").filter({hasText:"PRIVATE-Preview file"}).waitFor();
     assert.equal(await guest.inputValue("#cp-army-choice"),"file");
     await fit(guest);
     await guest.selectOption("#cp-army-choice",{label:list.name});
     assert((await guest.innerText("#cp-army-preview")).includes(points));
+    assert(await guest.isEnabled("#cp-dialog [type=submit]"));
     await fit(guest);
     assert(!requests.some(r=>JSON.parse(r).op==="muster"),"Picking or previewing shared an army without confirmation");
     // Both commanders can choose armies without taking turns. Neither
@@ -128,20 +196,30 @@ async function main(){
     await host.setInputFiles("#cp-army-file",file({...example,name:"Home Guard"}));
     await host.locator("#cp-army-preview").filter({hasText:"Home Guard"}).waitFor();
     await Promise.all([submit(host),submit(guest)]);
+    const positions=await deploy(host,guest,watcher);
     for(const p of [guest,host,watcher]){
       await p.waitForSelector(ready);
-      await p.locator('.cp-lobby-seat[data-seat="0"]').filter({hasText:"Home Guard"}).waitFor();
+      await p.locator(hostSeat+'[data-ready="true"]').filter({hasText:"Home Guard"}).waitFor();
       await p.waitForSelector("#cp-dialog",{state:"hidden"});
       assert((await p.innerText(ready)).includes(list.name));
       assert((await p.innerText(ready)).includes(points));
       await fit(p);
     }
-    await unavailable(guest,["launch-room","end"]);
-    await unavailable(watcher,["pick-army","launch-room","end"]);
+    await unavailable(guest,["launch-room","end","deploy-army","pick-army"]);
+    await unavailable(watcher,watchOnly);
     await guest.reload();await guest.waitForSelector(ready);
+    await arrived(guest,positions);
+    await foot(guest,"unready");
+    await host.waitForSelector(choosing);
+    await unavailable(host,["launch-room"]);
     await guest.click("#cp-panel [data-cp=pick-army]");
     assert.match(await guest.innerText("#cp-army-preview"),/Winter Levy/);
     await act(guest,"dismiss");
+    await guest.click("#cp-panel [data-cp=deploy-army]");
+    assert.equal(await guest.inputValue(place("fleet","p1f0")),"w4");
+    await foot(guest,"ready");
+    await host.waitForSelector(ready);
+    console.log("Exact points limit, over-budget warning, both fleets, Guard squad placements, explicit readiness and reconnect passed.");
     await act(host,"launch-room");
     const review=await host.innerText("#cp-dialog");
     assert(review.includes(list.name)&&review.includes(points));
@@ -149,8 +227,10 @@ async function main(){
     await host.waitForSelector("[data-cp=end]");
     for(const p of [host,guest,watcher]){
       await p.waitForSelector(".cp-lobby",{state:"detached"});
-      await unavailable(p,["pick-army","launch-room","build-roster"]);
+      await unavailable(p,["pick-army","launch-room","build-roster","deploy-army","ready","unready"]);
       const s=await state(p);
+      assert.equal(s.pointsLimit,limit);
+      await arrived(p,positions);
       assert.equal(s.players[0].roster.name,"Home Guard");
       const provided=s.players[1].roster;
       assert.equal(provided.name,list.name);

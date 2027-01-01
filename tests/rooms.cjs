@@ -55,6 +55,37 @@ test("Lobby isolates lists by seat, requires confirmation, and locks them at hos
   assert.equal((await write("b",4,1)).status,200);
 });
 
+test("Deployment waits for both players, including the host. Unready and new claims block launch.",async t=>{
+  const {call,snapshot}=fixture(t);
+  const game={turn:0,locked:false,snapshot};
+  const start=rev=>call("a","launch",{...game,rev});
+  const save=(device,seat,rev,ready)=>call(device,"muster",{seat,rev,payload:snapshot,ready});
+  await call("a","create",{...game,lobby:true,deployment:true,count:3,seat:0});
+  assert.equal((await start(1)).error,"waiting");
+  await call("b","claim",{seat:1});
+  assert.equal((await save("b",1,2,undefined)).error,"upgrade");
+  assert.equal((await save("b",0,2,true)).status,403);
+  assert.equal((await save("c",2,2,true)).status,403);
+  const choice=await save("b",1,2,false);
+  assert.equal(choice.snapshot.entries[1].ready,false);
+  assert.equal((await start(3)).error,"waiting");
+  await save("b",1,3,true);
+  assert.equal((await start(4)).error,"waiting");
+  await save("a",0,4,true);
+  assert.equal((await save("b",1,5,true)).status,409);
+  await save("b",1,5,false);
+  assert.equal((await start(5)).status,409);
+  assert.equal((await start(6)).error,"waiting");
+  await save("b",1,6,true);
+  const release=await call("a","release",{seat:1,rev:7});
+  assert.equal(release.snapshot.entries[1],null);
+  await call("c","claim",{seat:1,rev:8});
+  assert.equal((await start(9)).error,"waiting");
+  await save("c",1,9,true);
+  assert.equal((await start(10)).lobby,false);
+  assert.equal((await save("c",1,11,false)).status,403);
+});
+
 test("Concurrent lobby choices retry without replacing another army. Releasing a seat removes its selection.",async t=>{
   const {call,snapshot}=fixture(t);
   await call("a","create",{lobby:true,count:3,seat:0,turn:0,locked:false,snapshot});

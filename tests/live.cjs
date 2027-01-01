@@ -68,7 +68,13 @@ async function main(){
     await phone.click("#cp-panel [data-cp=pick-army]");
     assert.equal(await phone.inputValue("#cp-army-choice"),"keep");
     await submit(phone);
+    await phone.waitForSelector("#cp-panel .cp-deployment");
+    await phone.click("#cp-foot [data-cp=ready]");
     await host.waitForSelector('.cp-lobby-seat[data-seat="1"][data-ready="true"]');
+    await host.click("#cp-panel [data-cp=deploy-army]");
+    await host.waitForSelector("#cp-panel .cp-deployment");
+    await host.click("#cp-foot [data-cp=ready]");
+    await host.waitForSelector('.cp-lobby-seat[data-seat="0"][data-ready="true"]');
     await act(host,"launch-room");await submit(host);
     await Promise.all([phone,tablet,host].map(p=>p.waitForSelector(".cp-lobby",{state:"detached"})));
     await Promise.all([phone,tablet,host].map(fit));
