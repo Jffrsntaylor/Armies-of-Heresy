@@ -47,6 +47,23 @@
 .cp-mustering #cp-foot button.primary{flex:1.25}
 .cp-mustering #cp-foot [data-cp=launch-room]{flex:1.65}
 .cp-mustering #cp-foot button:disabled{opacity:.52}
+.cp-zones{margin:14px 0;padding:10px 12px 4px;border:1px solid var(--rim);background:#060d1577}
+.cp-room-zone{border-bottom:1px solid var(--rim);padding:0 4px}
+.cp-room-zone summary{cursor:pointer;padding:12px 0;color:var(--gold2);font-weight:600}
+.cp-room-zone[open] summary{border-bottom:1px solid var(--rim)}
+.cp-room-zone[open] label.cp-check{margin:0;min-height:44px}
+.cp-zones>div{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.cp-zones .cp-kicker{margin:0;border:0}
+.cp-zones p{font-size:14px;color:var(--subtle)}
+.cp-zone-row{border-top:1px solid #fcd79024;min-height:48px}
+.cp-content .cp-zone-row label{margin:0;flex:1;flex-direction:row;align-items:center;gap:10px;min-height:46px;cursor:pointer;font-size:16px}
+.cp-zones input[type=checkbox]{flex:none}
+.cp-zone-row label:has(:not(:checked)[name=zone]){color:var(--subtle)}
+#cp-panel .cp-zones button{font-size:14px;min-height:38px;padding:6px 10px}
+#cp-panel .cp-zone-row button{border-color:transparent;background:none;color:var(--gold);min-width:56px}
+#cp-panel .cp-zone-row button:hover{border-color:var(--brass);background:#96754325}
+#campaign.cp-concealed #cp-strip .cp-kicker{font-size:clamp(10px,2.6vw,13px);letter-spacing:1px}
+#campaign.cp-concealed #cp-strip{white-space:nowrap}
 @media(max-width:760px){
   .ch-main{padding:12px 12px 30px}
   .ch-grid{grid-template-columns:minmax(0,1fr)}

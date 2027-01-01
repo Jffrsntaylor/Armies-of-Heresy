@@ -65,6 +65,9 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
   assert.equal(await field("name").inputValue(),"Siege of Vesper");
   assert.equal(await field("pointsLimit").inputValue(),"755");
   assert.equal(await field("roundLimit").inputValue(),"1");
+  await tab(2);
+  await field("commander").selectOption("p0");
+  await act("zone-only","w1");await fit();
   await tab(3);
   await field("commander").selectOption("p0");
   await field("location-p0u2").selectOption("omit");
@@ -72,10 +75,12 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
   const init=await state();
   assert.equal(init.state.name,"Siege of Vesper");
   assert.equal(init.state.pointsLimit,755);
+  assert.deepEqual(init.state.players[0].deployWorlds,["w1"]);
   assert.equal(init.state.players[0].omitted.length,1);
   assert.equal(init.state.units.filter(u=>u.player==="p0").length,6);
   assert(await el('[data-cp="land"]').isDisabled());
   await duel(1,6);
+  // A starting zone must not prevent retreat after launch.
   assert.notEqual((await state()).state.fleets[0].world,"w1");
   await act("undo");await duel(6,1);
   await act("land");
@@ -130,6 +135,7 @@ module.exports=async function campaignTest(p,{publicBuild=false}={}){
   await p.setInputFiles("#cp-import",{name:"copy.campaign.json",mimeType:"application/json",buffer});
   await p.waitForSelector("#cp-dialog",{state:"hidden"});
   assert.equal((await state()).state.pointsLimit,755);
+  assert.deepEqual((await state()).state.players[0].deployWorlds,["w1"]);
   assert.equal((await state()).state.winner,"p0");
   await act("exit");
   assert.equal(await p.evaluate(()=>JSON.stringify(army)),before);

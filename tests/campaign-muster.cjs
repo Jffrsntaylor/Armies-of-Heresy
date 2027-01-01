@@ -343,7 +343,154 @@ test("Four seats may edit independently while the defender keeps its capital and
   assert.equal(resubmitted.worlds[5].owner,"p2");
 });
 
+test("Deployment zones reject unknown, duplicate and empty lists, while old saves allow every planet",()=>{
+  const c=D.preset(fifth,"fifth"),s=S.create(c);
+  assert.deepEqual(M.allowed(s,0),s.worlds);
+  assert.deepEqual(M.allowed(s,-1),[]);
+  for(const zone of [null,false,{},[],Array(1),"w1",["w1","w1"],["w3","missing"],[1],[["w2"]]]){
+    const bad=save(s);
+    bad.players[0].deployWorlds=zone;
+    assert.throws(()=>S.validate(bad),/deployment zone/);
+    assert.match(M.problem(bad,0),/deployment zone/);
+  }
+  c.players[0].deployWorlds=["w2"];
+  assert.match(M.problem(c,0),/fleets.*zone/);
+  assert.throws(()=>S.create(c),/fleets.*zone/);
+  M.restrict(c,0);
+  D.place(c.units[0],"w1");
+  assert.match(M.problem(c,0),/ground units.*zone/);
+  assert.throws(()=>S.create(c),/ground units.*zone/);
+  D.setMode(c,"defence","p0","w4");
+  assert.throws(()=>S.create(c),/capital.*zone/);
+  M.restrict(c,0);
+  assert.deepEqual(M.allowed(c,0).map(w=>w.id),["w2","w4"]);
+  assert.equal(S.validate(S.create(c)),true);
+});
+
+test("Changing a zone or shrinking the system moves only illegal positions, preferring capital then home",()=>{
+  const c=vesper(),p=c.players[0],extra=D.fleet(p,1);
+  extra.world="w5";c.fleets.push(extra);
+  D.place(c.units[0],"w4");D.place(c.units[1],"w5");D.place(c.units[2],null,extra.id);
+  const owners=c.worlds.map(w=>w.owner),guest=M.deployment(c,1),reserve=save(c.units[6]);
+  p.deployWorlds=["w5","w0","w5","missing"];
+  M.restrict(c,0);
+  assert.deepEqual(p.deployWorlds,["w0","w5"]);
+  assert.equal(c.fleets[0].world,p.home);
+  assert.equal(extra.world,"w5");
+  assert.equal(c.units[0].world,p.home);
+  assert.equal(c.units[1].world,"w5");
+  assert.equal(c.units[2].fleet,extra.id);
+  assert.deepEqual(c.units[6],reserve);
+  assert.deepEqual(c.worlds.map(w=>w.owner),owners);
+  assert.deepEqual(M.deployment(c,1),guest);
+  D.setMode(c,"defence",p.id,"w4");extra.world="w2";D.place(c.units[0],"w2");
+  M.restrict(c,0);
+  assert.equal(extra.world,"w4");
+  assert.equal(c.units[0].world,"w4");
+  p.deployWorlds=["w5"];
+  D.resize(c,3,"ring","ring");
+  M.restrict(c,0);
+  assert.deepEqual(p.deployWorlds,[p.home]);
+  assert.equal(c.capital,p.home);
+  assert.equal(S.validate(S.create(c)),true);
+});
+
+test("Outside-zone orders fail during setup for both armies, then ships move and troops land normally after launch",()=>{
+  const c=D.preset(fifth,"fifth",null,false);
+  for(const p of c.players)p.deployWorlds=[p.home];
+  const s=S.create(c),masked=M.mask(s);
+  const forbidden=[
+    d=>d.fleets.p0f0="w1",d=>d.units.p0u1="world/w1",
+    d=>{for(const id in d.units)d.units[id]="world/w4";}
+  ];
+  for(const edit of forbidden){
+    const d=M.deployment(s,0);edit(d);
+    assert.throws(()=>M.restore(masked,[d,null]),/zone/);
+    for(const ready of [true,false])for(const choice of [{keep:true},picked(D.starter(fifth,"fifth",0))])
+      assert.throws(()=>M.apply(fifth,s,[{...choice,ready,deployment:d}]),/zone/);
+  }
+  const bad=save(s);
+  bad.fleets[1].world="w2";
+  assert.throws(()=>M.apply(fifth,bad,[null,{keep:true}]),/zone/);
+  assert.throws(()=>M.apply(fifth,bad,[null,picked(guard())]),/zone/);
+  const moved=S.apply(s,{type:"move",fleet:"p0f0",to:"w1"});
+  const landed=S.apply(moved,{type:"land",fleet:"p0f0",units:["p0u0"]});
+  assert.equal(landed.units[0].world,"w1");
+  assert.equal(S.validate(save(landed)),true);
+  assert.throws(()=>M.mask(landed),/new campaign/);
+  assert.throws(()=>M.restore(moved,[null,null]),/closes/);
+});
+
+test("Vesper's shared base cannot distinguish fleet, garrison, reserve or briefing changes",()=>{
+  const c=vesper();
+  c.players[0].deployWorlds=["w1","w4"];
+  c.fleets.push(D.fleet(c.players[0],1));
+  M.restrict(c,0);
+  const s=S.create(c);
+  s.log.push({round:1,player:s.turn,text:"PRIVATE reserve and landing orders."});
+  const before=save(s),plans=s.players.map((p,i)=>M.deployment(s,i));
+  const moved=save(plans);
+  moved[0].fleets.p0f0="w4";moved[0].fleets.p0f1="w4";
+  moved[0].units.p0u4="fleet/p0f1";moved[0].units.p0u1="reserve";moved[0].units.p0u6="world/w4";
+  moved[1].units.p1u2="world/w5";moved[1].fleets.p1f0="w2";
+  const alternate=M.apply(fifth,s,moved.map(deployment=>({keep:true,deployment})));
+  alternate.log=[];
+  const masked=M.mask(s);
+  assert.deepEqual(s,before);
+  assert.deepEqual(masked,M.mask(alternate));
+  assert.equal(S.validate(masked),true);
+  assert.doesNotMatch(JSON.stringify(masked),/PRIVATE|"reserve":/);
+  assert.ok(masked.units.every(u=>u.world===null&&u.fleet===u.player+"f0"&&u.remaining===u.max));
+  assert.deepEqual(masked.fleets.map(f=>f.world),["w1","w3","w1"]);
+  const own=M.restore(masked,[plans[0],null]);
+  assert.deepEqual(M.deployment(own,0),plans[0]);
+  assert.deepEqual(M.deployment(own,1),M.deployment(masked,1));
+  assert.deepEqual(M.restore(masked,[null,null]),masked);
+  for(const invalid of [null,[null],[null,null,null],[plans[1],null],[null,plans[0]]])
+    assert.throws(()=>M.restore(masked,invalid));
+  const hiddenBearer=save(plans);
+  hiddenBearer[0].units.p0u4="reserve";
+  assert.throws(()=>M.restore(masked,hiddenBearer),/relic/);
+  const revealed=M.restore(masked,plans);
+  assert.deepEqual(revealed,{...s,log:[]});
+  const chosen=M.apply(fifth,own,[picked(guard()),null]);
+  const orders=M.deployment(chosen,0);
+  const launched=M.apply(fifth,revealed,[{roster:guard(),deployment:orders,ready:true},{keep:true,ready:true}]);
+  assert.equal(launched.relics[0].unit,launched.units.find(u=>u.name==="Winter Levy").id);
+  assert.match(launched.units.find(u=>u.reserve).name,/Pask/);
+  assert.deepEqual(M.deployment(launched,0),orders);
+  assert.deepEqual(M.deployment(launched,1),plans[1]);
+});
+
 for(const [game,db] of Object.entries(window.catalogues)){
+  test(game+" restores four private plans, zones and scenario objectives from a neutral map in every mode",()=>{
+    for(const mode of ["conquest","boarding","defence"]){
+      const c=D.preset(db,game);
+      while(c.players.length<4)D.addPlayer(db,c,D.starter(db,game,0));
+      D.setMode(c,mode,"p2","w5");
+      for(const [i,p] of c.players.entries()){
+        p.deployWorlds=[p.home,"w4"];
+        M.restrict(c,i);
+      }
+      const s=S.create(c),masked=M.mask(s);
+      assert.equal(S.validate(save(masked)),true);
+      assert.equal(M.fresh(masked),true);
+      if(mode==="defence"){
+        assert.match(M.problem(masked,2),/capital/);
+        assert.equal(masked.fleets[2].world,s.capital);
+      }
+      const plans=s.players.map((p,i)=>M.deployment(s,i));
+      for(let i=0;i<plans.length;i++){
+        const own=M.restore(masked,plans.map((d,j)=>i===j?d:null));
+        assert.equal(M.problem(own,i),"");
+        assert.deepEqual(M.deployment(own,i),plans[i]);
+      }
+      const revealed=M.restore(masked,plans);
+      assert.deepEqual(revealed,{...s,log:[]});
+      const ready=plans.map(deployment=>({keep:true,ready:true,deployment}));
+      assert.deepEqual(M.apply(db,revealed,ready),revealed);
+    }
+  });
   test(game+" deploys newly chosen armies in every mode and checks scenario requirements at Ready",()=>{
     for(const mode of ["conquest","defence","boarding"]){
       const c=D.preset(db,game);

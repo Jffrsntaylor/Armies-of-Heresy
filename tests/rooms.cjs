@@ -55,6 +55,69 @@ test("Lobby isolates lists by seat, requires confirmation, and locks them at hos
   assert.equal((await write("b",4,1)).status,200);
 });
 
+test("Hidden orders and starting positions stay off other devices until the last Ready locks the room",async t=>{
+  const {call,snapshot}=fixture(t);
+  const start={turn:0,locked:false,snapshot};
+  const plans=["a".repeat(100),"b".repeat(100)],orders=["c".repeat(100),"d".repeat(100)];
+  const create={...start,lobby:true,deployment:true,blind:true,count:2,seat:0};
+  assert.equal((await call("a","create",create)).status,400);
+  assert.equal((await call("a","create",{...create,plans})).blind,true);
+  const check=(r,seat)=>{
+    assert.equal(r.status,200);
+    assert.equal(r.snapshot.revealed,false);
+    for(const [i,plan] of plans.entries()){
+      if(i===seat){assert.equal(r.snapshot.plans[i],plan);continue;}
+      assert.equal(r.snapshot.plans[i],null);
+      assert.deepEqual(Object.keys(r.snapshot.entries[i]).sort(),["chosen","hidden","ready"]);
+      assert(!JSON.stringify(r).includes(plan));
+      assert(!JSON.stringify(r).includes(orders[i]));
+    }
+  };
+  const pick=(seat,rev,ready)=>call(seat?"b":"a","muster",{seat,rev,ready,payload:orders[seat]});
+  check(await call("c","read",{rev:0}),-1);
+  check(await pick(0,1,true),0);
+  check(await call("b","claim",{seat:1,rev:2}),1);
+  check(await pick(1,3,false),1);
+  check(await call("a","read"),0);
+  check(await call("c","read"),-1);
+  assert.equal((await call("a","launch",{...start,rev:4})).error,"waiting");
+  assert.equal((await call("a","reveal",{rev:4})).status,403);
+  check(await pick(0,4,false),0);
+  check(await pick(1,5,true),1);
+  const revealed=await pick(0,6,true);
+  for(const result of [revealed,await call("b","read"),await call("c","read")]){
+    assert.equal(result.snapshot.revealed,true);
+    assert.deepEqual(result.snapshot.plans,plans);
+    assert.deepEqual(result.snapshot.entries.map(e=>e.payload),orders);
+  }
+  assert.equal((await pick(1,7,false)).status,409);
+  assert.equal((await call("a","release",{seat:1,rev:7})).status,409);
+  assert.equal((await call("a","launch",{...start,rev:7})).lobby,false);
+});
+
+test("Open seats require explicit host coverage, and releasing a seat discards its private order",async t=>{
+  const {call,snapshot}=fixture(t);
+  const start={turn:0,locked:false,snapshot};
+  await call("a","create",{...start,lobby:true,deployment:true,blind:true,count:3,seat:1,plans:[snapshot,snapshot,snapshot]});
+  const claim=await call("b","claim",{seat:0});
+  assert.equal(claim.snapshot.plans[1],null);
+  const order={payload:"q".repeat(100),ready:true};
+  await call("a","muster",{...order,seat:1,rev:2});
+  assert.equal((await call("a","reveal",{rev:3})).error,"waiting");
+  const unfilled=await call("b","muster",{...order,seat:0,rev:3});
+  assert.equal(unfilled.snapshot.revealed,false);
+  assert.equal((await call("b","reveal",{rev:4})).status,403);
+  assert.equal((await call("a","launch",{...start,rev:4})).error,"waiting");
+  const free=await call("a","release",{seat:0,rev:4});
+  assert.deepEqual(free.snapshot.entries[0],{hidden:true,chosen:false,ready:false});
+  assert.equal(free.snapshot.revealed,false);
+  const cover=await call("a","reveal",{rev:5});
+  assert.equal(cover.snapshot.entries[0],null);
+  assert.equal(cover.snapshot.revealed,true);
+  assert.equal((await call("c","claim",{seat:0,rev:6})).status,409);
+  assert.equal((await call("a","launch",{...start,rev:6})).lobby,false);
+});
+
 test("Deployment waits for both players, including the host. Unready and new claims block launch.",async t=>{
   const {call,snapshot}=fixture(t);
   const game={turn:0,locked:false,snapshot};

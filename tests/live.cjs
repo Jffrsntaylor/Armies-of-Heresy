@@ -15,7 +15,10 @@ const synced=p=>p.waitForFunction(()=>document.querySelector("#cp-live")?.textCo
 const fit=async p=>assert.deepEqual(await p.evaluate(()=>[...document.querySelectorAll(
   "#campaign,#cp-head,#cp-live,#cp-console,#cp-dialog[open],#cp-dialog[open] .cp-content,#cp-foot")]
   .filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>x.id||x.className)),[]);
-const state=p=>p.evaluate(()=>JSON.parse(localStorage[Object.keys(localStorage).find(k=>k.startsWith("armies-of-heresy.campaign.v1."))]));
+const state=p=>p.evaluate(()=>{
+  const prefix="armies-of-heresy.campaign.v1.";
+  return JSON.parse(localStorage[prefix+sessionStorage[prefix+"open.id"]]);
+});
 async function until(p,check){
   for(let i=0;i<75;i++){
     if(check(await state(p)))return;
@@ -71,10 +74,24 @@ async function main(){
     await phone.waitForSelector("#cp-panel .cp-deployment");
     await phone.click("#cp-foot [data-cp=ready]");
     await host.waitForSelector('.cp-lobby-seat[data-seat="1"][data-ready="true"]');
+    await tablet.waitForSelector('.cp-lobby-seat[data-seat="1"][data-ready="true"]');
+    for(const p of [phone,tablet]){
+      assert.equal((await state(p)).state.units.some(u=>u.reserve),false);
+      assert.equal(await p.locator(".cl-manifest").count(),0);
+    }
+    assert((await state(host)).state.units.find(u=>u.id==="p0u2").reserve);
+    assert.equal((await state(host)).state.units.find(u=>u.id==="p1u0").world,null);
     await host.click("#cp-panel [data-cp=deploy-army]");
     await host.waitForSelector("#cp-panel .cp-deployment");
     await host.click("#cp-foot [data-cp=ready]");
-    await host.waitForSelector('.cp-lobby-seat[data-seat="0"][data-ready="true"]');
+    for(const p of [host,phone,tablet]){
+      await p.waitForSelector('.cp-lobby[data-revealed="true"]');
+      const s=(await state(p)).state;
+      assert(s.units.find(u=>u.id==="p0u2").reserve);
+      assert.equal(s.units.find(u=>u.id==="p1u0").world,"w1");
+      assert.equal(await p.locator('.cl-reserves [data-unit="p0u2"]').count(),1);
+      assert.equal(await p.locator('[data-world="w1"] .cl-ground [data-unit="p1u0"]').count(),1);
+    }
     await act(host,"launch-room");await submit(host);
     await Promise.all([phone,tablet,host].map(p=>p.waitForSelector(".cp-lobby",{state:"detached"})));
     await Promise.all([phone,tablet,host].map(fit));
@@ -84,6 +101,9 @@ async function main(){
     await act(host,"logistics");await act(host,"send-unit","p0u2");await submit(host);
     await until(phone,d=>d.state.convoys.length===1);
     assert.equal((await state(phone)).state.players[0].rp,5);
+    // The neutral lobby starts on the first world. Both fleets deploy at Vesper.
+    assert.deepEqual((await state(host)).state.fleets.map(f=>f.world),["w1","w1"]);
+    await host.selectOption("#cp-world","w1");
     await act(host,"board");await host.click('[name="deck"][value="engines"]');
     await host.uncheck('#cp-dialog [name="everyone"]');
     await host.locator("#cp-dialog .cp-check").filter({hasText:"Conscripts"}).locator("input").check();

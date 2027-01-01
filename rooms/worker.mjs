@@ -33,6 +33,15 @@ async function requestData(request){
   }
   return JSON.parse(data+decoder.decode());
 }
+const sealed=(v,limit)=>typeof v==="string"&&v.length>=50&&v.length<=limit&&/^[a-zA-Z0-9+/=]+$/.test(v);
+// Even though the plans are encrypted, every invite contains the shared key.
+// Never send a sealed order to another seat until the room locks.
+function view(setup,seat){
+  if(!setup.blind||setup.revealed)return setup;
+  return {blind:true,revealed:false,deployment:true,base:setup.base,
+    plans:setup.plans.map((v,i)=>i===seat?v:null),
+    entries:setup.entries.map((v,i)=>i===seat?v:{hidden:true,chosen:!!v,ready:!!v?.ready})};
+}
 function validSnapshot(d,n){
   return index(d.turn,n)&&typeof d.locked==="boolean"&&typeof d.snapshot==="string"&&
     d.snapshot.length>=50&&d.snapshot.length<=700000&&/^[a-zA-Z0-9+/=]+$/.test(d.snapshot);
@@ -50,20 +59,26 @@ async function serve(req,db){
   const id=await digest("room:"+d.room),actor=await digest("seat:"+d.device);
   const now=Math.floor(Date.now()/1000),expiry=now+lifetime;
   if(d.op==="create"){
-    if(!index(d.count-2,3)||!index(d.seat,d.count)||!validSnapshot(d,d.count))return error("invalid",400);
+    if(!Number.isInteger(d.count)||!index(d.count-2,3)||!index(d.seat,d.count)||!validSnapshot(d,d.count))return error("invalid",400);
     const seats=Array(d.count).fill(null);seats[d.seat]=actor;
     const lobby=d.lobby===true;
     if(lobby&&d.locked)return error("invalid",400);
     // Existing rooms used the presence of a list as confirmation. Only new
     // deployment rooms require a separate signal from each seated commander.
-    const initial=lobby?JSON.stringify({base:d.snapshot,entries:Array(d.count).fill(null),deployment:d.deployment===true}):d.snapshot;
+    const init={base:d.snapshot,entries:Array(d.count).fill(null),deployment:d.deployment===true};
+    if(d.blind){
+      if(!lobby||!init.deployment||!Array.isArray(d.plans)||d.plans.length!==d.count||
+        !d.plans.every(v=>sealed(v,250000)))return error("invalid",400);
+      Object.assign(init,{blind:true,revealed:false,plans:d.plans});
+    }
+    const initial=lobby?JSON.stringify(init):d.snapshot;
     const [_,r]=await db.batch([
       db.prepare("DELETE FROM rooms WHERE id IN (SELECT id FROM rooms WHERE expires<=? LIMIT 24)").bind(now),
       db.prepare("INSERT OR IGNORE INTO rooms(id,owner,seats,turn,locked,revision,snapshot,expires) VALUES(?,?,?,?,?,1,?,?)")
         .bind(id,actor,JSON.stringify(seats),d.turn,lobby?LOBBY:+d.locked,initial,expiry)
     ]);
     if(!changed(r))return conflict();
-    return send({rev:1,owner:true,seat:d.seat,host:d.seat,taken:seats.map(Boolean),write:!lobby,lobby});
+    return send({rev:1,owner:true,seat:d.seat,host:d.seat,taken:seats.map(Boolean),write:!lobby,lobby,blind:!!init.blind});
   }
   if(d.op==="close"){
     const r=await db.prepare("DELETE FROM rooms WHERE id=? AND owner=?").bind(id,actor).run();
@@ -78,14 +93,20 @@ async function serve(req,db){
     write:row.locked!==LOBBY&&(seats[row.turn]===actor||(!seats[row.turn]&&host))});
   const lobby=row.locked===LOBBY;
   const setup=lobby&&row.snapshot?JSON.parse(row.snapshot):null;
-  if(d.op==="read")return send({...summary(),snapshot:setup||row.snapshot});
+  const snapshot=()=>setup?view(setup,seats.indexOf(actor)):row.snapshot;
+  if(d.op==="read")return send({...summary(),snapshot:snapshot()});
   if(d.rev!==row.revision)return conflict();
-  if(d.op==="claim"||d.op==="release"||d.op==="muster"){
-    if(!index(d.seat,seats.length))return denied();
-    if(d.op==="muster"){
+  const ready=()=>seats.every((seat,i)=>!seat||setup.entries[i]?.ready===true);
+  if(d.op==="claim"||d.op==="release"||d.op==="muster"||d.op==="reveal"){
+    if(setup?.revealed)return conflict();
+    if(d.op!=="reveal"&&!index(d.seat,seats.length))return denied();
+    if(d.op==="reveal"){
+      if(!host||!setup?.blind||!seats.includes(null))return denied();
+      if(!ready())return error("waiting",409);
+      setup.revealed=true;
+    }else if(d.op==="muster"){
       if(!lobby||seats[d.seat]!==actor)return denied();
-      if(typeof d.payload!=="string"||d.payload.length<50||d.payload.length>250000||
-        !/^[a-zA-Z0-9+/=]+$/.test(d.payload))return error("invalid",400);
+      if(!sealed(d.payload,250000))return error("invalid",400);
       if(setup.deployment&&typeof d.ready!=="boolean")return error("upgrade",400);
       if(setup.entries[d.seat]?.ready&&d.ready!==false)return conflict();
       const entry={payload:d.payload,rev:d.rev+1};
@@ -100,13 +121,16 @@ async function serve(req,db){
       if(lobby)setup.entries[d.seat]=null;
     }
     if(lobby){
+      // The final Ready and the reveal are one revision. Releasing a seat
+      // must never by itself expose the remaining players' orders.
+      if(setup.blind&&seats.every(Boolean)&&ready())setup.revealed=true;
       // Membership, list replacement and launch compete for the same
       // revision. A late request cannot undo a launch or inherit a list.
       const r=await db.prepare("UPDATE rooms SET seats=?,snapshot=?,revision=revision+1,expires=? WHERE id=? AND revision=? AND seats=? AND locked=2")
         .bind(JSON.stringify(seats),JSON.stringify(setup),expiry,id,d.rev,row.seats).run();
       if(!changed(r))return conflict();
       row.revision++;
-      return send({...summary(),snapshot:setup});
+      return send({...summary(),snapshot:snapshot()});
     }
     const r=await db.prepare("UPDATE rooms SET seats=? WHERE id=? AND revision=? AND seats=?")
       .bind(JSON.stringify(seats),id,d.rev,row.seats).run();
@@ -114,6 +138,7 @@ async function serve(req,db){
   }
   if(lobby){
     if(!host||d.op!=="launch"||d.locked!==false||d.turn!==row.turn)return denied();
+    if(setup.blind&&!setup.revealed)return error("waiting",409);
     const waiting=seats.some((seat,i)=>{
       if(!seat)return false;
       const entry=setup.entries[i];

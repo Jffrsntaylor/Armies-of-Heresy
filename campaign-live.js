@@ -56,9 +56,13 @@ const CampaignLive=(()=>{
     remember("device."+room,device);
     const key=cryptKey(secret);
     let meta,queued,paused=false,busy=false,writing=false,stopped=false,timer,retry=0,online=false,force=false;
-    let base,entries,ready,invalid;
-    const info=()=>({code,...meta,online,sending:!!queued||writing||paused,ready,invalid,
-      chosen:entries?.map(Boolean),choice:entries?.[meta.seat],original:base?.state});
+    let base,template,entries,ready,invalid,chosen,blind=false,revealed=false;
+    const info=()=>({code,...meta,online,sending:!!queued||writing||paused,ready,invalid,blind,revealed,
+      chosen,choice:entries?.[meta.seat],original:base?.state});
+    function clearSetup(){
+      base=template=entries=ready=invalid=chosen=undefined;
+      blind=revealed=false;
+    }
     async function send(op,extra={}){
       const controller=new AbortController(),watch=setTimeout(()=>controller.abort(),10500);
       try{
@@ -82,19 +86,33 @@ const CampaignLive=(()=>{
       if(!next.lobby){
         const data=await unseal(await key,room,next.rev,snapshot);
         hooks.validate(data);
-        base=entries=invalid=ready=undefined;
+        clearSetup();
         return data;
       }
-      if(!base){
+      if(!template){
         const original=await unseal(await key,room,1,snapshot.base);
         hooks.validate(original);
         if(original.encounter||original.state.players.length!==next.taken.length)throw Error("Invalid lobby.");
-        base=original;
+        template=original;
+      }
+      blind=!!snapshot.blind;revealed=!blind||snapshot.revealed===true;
+      base=template;
+      if(blind){
+        // Reconstruct from the neutral board on every seat change. Never
+        // reuse private positions after leaving a seat, even on this device.
+        const plans=await Promise.all(next.taken.map(async(_,i)=>{
+          if(!revealed&&i!==next.seat)return null;
+          return unseal(await key,room,"start."+i,snapshot.plans[i]);
+        }));
+        const state=CampaignMuster.restore(template.state,plans.map(p=>p?.deployment??null));
+        if(revealed)state.log=plans[next.host].log;
+        base={...template,state,selected:plans[next.host]?.selected||template.selected};
+        hooks.validate(base);
       }
       const choices=next.taken.map(()=>null),bad=next.taken.map(()=>false);
       let state=base.state;
       for(const [i,item] of snapshot.entries.entries()){
-        if(!item)continue;
+        if(!item||!revealed&&i!==next.seat)continue;
         try{
           const pick=await unseal(await key,room,"army."+i+"."+item.rev,item.payload);
           if(!pick||(!pick.roster&&pick.keep!==true))throw Error("Invalid roster.");
@@ -110,9 +128,12 @@ const CampaignLive=(()=>{
         }
       }
       entries=choices;invalid=bad;
+      const hidden=i=>!revealed&&i!==next.seat;
+      chosen=choices.map((choice,i)=>hidden(i)?!!snapshot.entries[i]?.chosen:!!choice);
       // A saved army and a final deployment are distinct. Rooms created
       // before deployment support keep their previous confirmation semantics.
-      ready=choices.map((choice,i)=>!bad[i]&&(choice?.ready??(!snapshot.deployment&&(i===next.host||!!choice))));
+      ready=choices.map((choice,i)=>hidden(i)?!!snapshot.entries[i]?.ready:
+        !bad[i]&&(choice?.ready??(!snapshot.deployment&&(i===next.host||!!choice))));
       return {...base,state};
     }
     const diff=(a,b)=>!a||a.write!==b.write||a.seat!==b.seat||a.lobby!==b.lobby||String(a.taken)!==String(b.taken);
@@ -190,12 +211,24 @@ const CampaignLive=(()=>{
     }
     async function start(data,seat,lobby=false){
       if(data){
-        const snapshot=await seal(await key,room,1,data);
-        meta=await send("create",{seat,count:data.state.players.length,snapshot,lobby,deployment:lobby,...publicFields(data)});
+        let plans;
+        const initial=data.state;
         if(lobby){
-          if(!meta.lobby)throw Error("Campaign setup is unavailable. Please try again.");
-          base=structuredClone(data);
-          entries=meta.taken.map(()=>null);invalid=entries.map(()=>false);ready=entries.map(()=>false);
+          // Invitations share a key. Keep actual placements and the scenario
+          // briefing out of the shared template, even for unchanged armies.
+          plans=await Promise.all(initial.players.map(async(_,i)=>seal(await key,room,"start."+i,{
+            deployment:CampaignMuster.deployment(initial,i),...(i===seat?{log:initial.log,selected:data.selected}:{})
+          })));
+          data={format:data.format,state:CampaignMuster.mask(initial),at:data.at,selected:initial.worlds[0].id,encounter:null};
+          hooks.validate(data);
+        }
+        const snapshot=await seal(await key,room,1,data);
+        if(plans&&(plans.some(p=>p.length>250000)||snapshot.length+plans.join("").length>718000))
+          throw Error("The starting deployments are too large for this room. Reduce the starting forces.");
+        meta=await send("create",{seat,count:initial.players.length,snapshot,lobby,deployment:lobby,blind:lobby,plans,...publicFields(data)});
+        if(lobby){
+          if(!meta.lobby||!meta.blind)throw Error("Private deployment is unavailable. Please try again.");
+          data=await decode(meta,{base:snapshot,plans,entries:meta.taken.map(()=>null),deployment:true,blind:true});
         }
       }else{
         const result=await send("read");
@@ -217,6 +250,10 @@ const CampaignLive=(()=>{
         for(let attempt=0;attempt<attempts;attempt++){
           if(stopped||meta.lobby!==wasLobby)throw Error("Campaign setup has changed.");
           const extra={seat};
+          if(wasLobby&&blind&&revealed&&op!=="launch"&&op!=="close")
+            throw Error("The deployments are already revealed and locked.");
+          if(op==="reveal"&&(!meta.owner||!blind||meta.rev!==requested))
+            throw Error("Check the latest seats before revealing deployments.");
           if(op==="muster"){
             if(!meta.lobby||meta.seat!==seat||seat<0)throw Error("Claim an army before choosing a list.");
             if(typeof data.ready!=="boolean")throw Error("Check your deployment status.");
@@ -228,7 +265,7 @@ const CampaignLive=(()=>{
             extra.payload=await seal(await key,room,"army."+seat+"."+(meta.rev+1),data);
             if(extra.payload.length>250000)throw Error("This army is too large for a live room.");
           }else if(op==="launch"){
-            if(!meta.lobby||!meta.owner||meta.rev!==requested)throw Error("Review the latest armies before starting.");
+            if(!meta.lobby||!meta.owner||meta.rev!==requested||!revealed)throw Error("Review the revealed deployments before starting.");
             hooks.validate(data);
             Object.assign(extra,publicFields(data),{snapshot:await seal(await key,room,meta.rev+1,data)});
           }
@@ -253,7 +290,7 @@ const CampaignLive=(()=>{
           const {snapshot,...next}=result;
           const update=snapshot?await decode(next,snapshot):null;
           if(stopped)return;
-          if(op==="launch")base=entries=invalid=ready=undefined;
+          if(op==="launch")clearSetup();
           meta=next;online=true;
           if(update)hooks.receive(update);
           else if(op==="launch")hooks.receive(data);

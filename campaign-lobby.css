@@ -19,6 +19,22 @@
 .cl-count b{color:#fff0ce}
 .cl-limit{font-size:15px;font-weight:650;color:var(--gold);margin-top:8px}
 .cl-limit svg,.cl-list-title svg{margin-right:5px}
+.cl-veil,.cp-lobby p.cl-outside{padding:9px 12px;font-size:14px;line-height:1.35;border-inline-start:2px solid}
+.cl-veil{display:flex;gap:8px;color:#c4e5ef;background:#365e7e36;border-color:#679fc6;margin-top:9px}
+.cl-veil svg{margin-top:2px}
+.cp-lobby p.cl-outside{color:#ffd3aa;background:#80542936;border-color:#e8ac74}
+.cp-lobby-seat .cl-secret{color:#b8c3cf}
+.cl-zone{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 9px}
+.cl-zone button{flex:1 1 auto;min-width:0;max-width:100%}
+#cp-panel .cl-zone .cl-current{background:#57412688;color:#ffedce;border-color:#dcb677}
+.cl-manifest{margin-top:7px}
+.cl-manifest summary{min-height:44px;border-block:1px solid #c0a58038;font-size:15px;padding-inline-end:6px}
+.cl-manifest summary:hover,.cl-manifest[open] summary{color:#ffedce}
+.cl-manifest h4{display:flex;align-items:center;gap:6px;color:#fff0ce;font:650 17px/1.25 Source,sans-serif;background:#f5deac0e;margin:12px 0 4px;padding:6px}
+.cl-manifest section>div>b{display:block;font-weight:600;color:var(--gold);font-size:15px;margin:8px 0 4px}
+.cl-manifest ul{list-style:none;padding:0;margin:0}
+.cl-manifest li{display:flex;align-items:baseline;justify-content:space-between;gap:8px;padding:5px 0;border-bottom:1px solid #ffffff12;font-size:15px}
+.cl-manifest li b{font-weight:550;font-size:14px;color:var(--subtle);white-space:nowrap}
 .cl-balance{font-size:14px;color:#90e1bc}
 .cp-lobby-seat[data-over=true] .cl-status,.cp-lobby .cl-over,.cl-picker .cl-over{color:#ffac95}
 .cp-lobby-seat[data-over=true],#cp-army-preview[data-over=true]{border-color:#c57764}

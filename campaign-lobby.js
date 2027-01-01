@@ -8,7 +8,11 @@ const CampaignLobby=(()=>{
     const unitsLabel=n=>fmt(n)+(n===1?" unit":" units");
     const ready=(a,i)=>!!a.taken[i]&&!!a.ready[i]&&!a.invalid?.[i];
     const chosen=(a,i)=>!!a.chosen?.[i]&&!a.invalid?.[i];
-    const locked=a=>!a.online||a.sending;
+    // Legacy rooms share their positions throughout setup and can still edit
+    // before launch. Only a private lobby has a final, locked reveal.
+    const concealed=a=>!!a.blind&&!a.revealed;
+    const revealed=a=>!!a.blind&&!!a.revealed;
+    const locked=a=>!a.online||a.sending||revealed(a);
     const build=busy=>button("build-roster","Build a roster","plus","","cl-build",busy);
     const limit=s=>s.pointsLimit?fmt(s.pointsLimit)+" pts per army":"No points limit";
     const excess=(s,points)=>s.pointsLimit?Math.max(0,points-s.pointsLimit):0;
@@ -29,13 +33,25 @@ const CampaignLobby=(()=>{
       return {roster,cards,factions,points,units:cards.length};
     }
     function instruction(s,a){
+      if(revealed(a))return a.owner?"All armies and deployments are locked. Review each command, then begin the campaign.":
+        "All armies and deployments are locked. Review each command while the host prepares to begin.";
       if(!a.online)return "Reconnecting to the room. You can choose an army when the connection returns.";
       if(a.sending)return "Saving your choice…";
       if(a.invalid?.[a.seat])return "Your list could not deploy. Choose another army before the campaign starts.";
       if(a.seat>=0&&!ready(a,a.seat)){
         if(excess(s,M.points(s,a.seat)))return "Choose an army within the points limit before deploying.";
-        if(chosen(a,a.seat))return M.problem(s,a.seat)||"Check your deployment, then mark yourself ready. You can still make changes until the host starts.";
+        if(chosen(a,a.seat))return M.problem(s,a.seat)||"Check your deployment, then mark yourself ready.";
         return "Choose an army or deploy the one shown. Mark yourself ready once your units and fleets are in position.";
+      }
+      if(concealed(a)){
+        const open=a.taken.some(t=>!t);
+        if(a.seat<0)return open?"Claim a seat to choose your army or stay to watch the reveal.":"All seats are taken. You can watch the reveal here.";
+        if(a.taken.some((taken,i)=>taken&&!ready(a,i)))return "Waiting for the other players. Select Unready to change your orders before the reveal.";
+        if(open&&a.owner&&a.taken.some((t,i)=>!t&&excess(s,M.points(s,i))))
+          return "An open army exceeds the limit. Ask a friend to claim that seat and choose a smaller army.";
+        if(open)return a.owner?"Wait for friends, or select Cover open seats to command the remaining armies and reveal all deployments.":
+          "Waiting for the remaining seats to be claimed or covered by the host.";
+        return "Everyone is ready. Revealing deployments…";
       }
       if(a.owner){
         if(a.invalid?.some(Boolean))return "A player needs to choose another army. You can also free their seat.";
@@ -48,30 +64,64 @@ const CampaignLobby=(()=>{
         "Claim a seat to choose your army, or stay here to watch. Claiming a seat keeps your lists private.";
       return "Your army is ready. Select Unready to change your list or deployment before the host starts.";
     }
+    function manifest(s,i,units){
+      const fleets=s.fleets.filter(f=>f.player===s.players[i].id);
+      const reserves=units.filter(u=>u.reserve);
+      const active=units.filter(u=>!u.reserve);
+      const list=group=>`<ul>${group.map(u=>`<li data-unit="${esc(u.id)}"><span>${esc(u.name)}</span><b>${fmt(u.points)} pts</b></li>`).join("")}</ul>`;
+      const occupied=s.worlds.map(w=>{
+        const orbit=fleets.filter(f=>f.world===w.id);
+        const ground=active.filter(u=>u.world===w.id);
+        if(!orbit.length&&!ground.length)return "";
+        const vessels=orbit.map(f=>{
+          const aboard=active.filter(u=>u.fleet===f.id);
+          return `<div data-fleet="${esc(f.id)}"><b>${icon("ship")} ${esc(f.name)}</b>
+            ${aboard.length?list(aboard):"<small>No units aboard</small>"}</div>`;
+        }).join("");
+        return `<section data-world="${esc(w.id)}"><h4>${icon("orbit")} ${esc(w.name)}</h4>
+          ${ground.length?'<div class="cl-ground"><b>'+icon("flag")+' Surface</b>'+list(ground)+'</div>':""}
+          ${vessels}</section>`;
+      }).filter(Boolean);
+      return `<details class="cl-manifest">
+        <summary>Deployment · ${occupied.length} ${occupied.length===1?"planet":"planets"}${icon("plus")}</summary>
+        ${occupied.join("")}
+        ${reserves.length?'<section class="cl-reserves"><h4>'+icon("shield")+' Reserves</h4>'+list(reserves)+'</section>':""}
+      </details>`;
+    }
     function seat(s,a,i){
       const p=s.players[i],mine=i===a.seat,host=i===a.host||mine&&a.owner;
-      const taken=!!a.taken[i],confirmed=ready(a,i),invalid=!!a.invalid?.[i];
-      const details=armyAt(s,i);
-      const over=!!excess(s,details.points);
-      const status=invalid?"Needs a list":over?"Over limit":confirmed?"Ready":!taken?"Open":chosen(a,i)?"Deploying":"Choosing";
+      const hidden=concealed(a)&&!mine,final=revealed(a);
+      const taken=!!a.taken[i],confirmed=ready(a,i),invalid=!hidden&&!!a.invalid?.[i];
+      // Masked plans are deliberately synthetic. Don't infer counts, costs
+      // or warnings from them, even for the host and open seats.
+      const details=hidden?null:armyAt(s,i);
+      const over=!hidden&&!!excess(s,details.points);
+      const status=final&&!taken?"Host command":invalid?"Needs a list":over?"Over limit":confirmed?"Ready":!taken?"Open":chosen(a,i)?"Deploying":"Choosing";
       const symbol=invalid||over?"warning":confirmed?"check":taken?"scroll":"flag";
       const who=[mine?"You":"",host?"Host":""].filter(Boolean).join(" · ");
-      const subtitle=[...new Set([details.roster.name,details.factions])].filter(x=>x&&x!==p.name).join(" · ");
+      const subtitle=hidden?"":[...new Set([details.roster.name,details.factions])].filter(x=>x&&x!==p.name).join(" · ");
+      // By default the builder copies the list name into the commander
+      // field. Show only independently named commanders before the reveal.
+      const original=a.original?.players[i];
+      const publicName=original?.name&&original.name!==original.roster?.name?.trim().slice(0,160)?
+        original.name:"Commander "+(i+1);
       const actions=[],busy=locked(a);
-      if(!taken&&a.seat<0)actions.push(button("claim","Claim seat","flag",i,"primary",busy));
-      if(mine&&!confirmed){
+      if(!final&&!taken&&a.seat<0)actions.push(button("claim","Claim seat","flag",i,"primary",busy));
+      if(!final&&mine&&!confirmed){
         actions.push(button("pick-army",chosen(a,i)?"Change army":"Choose army","shield","","",busy));
         actions.push(button("deploy-army","Deploy","flag","","primary",busy||invalid||over));
       }
-      if(!host&&taken&&(a.owner||mine))actions.push(button("release",mine?"Leave seat":"Free seat","",i,"cl-release",busy));
+      if(!final&&!host&&taken&&(a.owner||mine))actions.push(button("release",mine?"Leave seat":"Free seat","",i,"cl-release",busy));
       return `<section class="cp-lobby-seat${mine?" cl-mine":""}" style="--team:${p.color}"
           data-seat="${i}" data-ready="${confirmed}" data-taken="${taken}" data-invalid="${invalid}"
-          data-chosen="${chosen(a,i)}" data-over="${over}">
+          data-chosen="${chosen(a,i)}" data-hidden="${hidden}"${hidden?"":` data-over="${over}"`}>
         <div class="cl-meta"><span>Seat ${i+1}${who?" · "+who:""}</span>
           <span class="cl-status">${icon(symbol)}${status}</span></div>
-        <h3>${team(p)}</h3>
+        <h3>${team(hidden?{name:publicName,color:p.color}:p)}</h3>
         ${subtitle?"<small>"+esc(subtitle)+"</small>":""}
-        <div class="cl-count"><b>${fmt(details.points)} pts</b> · ${unitsLabel(details.units)}${over?" · "+budget(s,details.points):""}</div>
+        ${hidden?'<small class="cl-secret">Army and deployment hidden</small>':
+          `<div class="cl-count"><b>${fmt(details.points)} pts</b> · ${unitsLabel(details.units)}${over?" · "+budget(s,details.points):""}</div>`}
+        ${final?manifest(s,i,details.cards):""}
         ${actionBar(...actions)}
       </section>`;
     }
@@ -80,14 +130,15 @@ const CampaignLobby=(()=>{
       // Put the player's command, or an open seat, within reach on phones.
       const priority=i=>i===info.seat?0:watching&&!info.taken[i]?1:2;
       const seats=s.players.map((_,i)=>i).sort((a,b)=>priority(a)-priority(b));
-      return `<section class="cp-lobby" aria-labelledby="cl-title">
-        <div class="cl-title"><h2 id="cl-title">Campaign lobby</h2>
+      return `<section class="cp-lobby" data-revealed="${revealed(info)}" aria-labelledby="cl-title">
+        <div class="cl-title"><h2 id="cl-title">${revealed(info)?"Orders revealed":"Campaign lobby"}</h2>
           <span>${icon(info.owner?"crown":watching?"eye":"shield")}${info.owner?"Host":watching?"Watching":"Player"}</span>
         </div>
         <div class="cl-limit">${icon("shield")}${limit(s)}</div>
+        ${concealed(info)?'<div class="cl-veil">'+icon("shield")+'<span>Positions and list changes stay private until everyone is ready. The reveal locks all orders.</span></div>':""}
         <p class="cl-guidance" role="status">${esc(instruction(s,info))}</p>
         ${seats.map(i=>seat(s,info,i)).join("")}
-        ${actionBar(watching||ready(info,info.seat)?"":build(locked(info)),button("share-room","Invite friends","share"))}
+        ${actionBar(watching||ready(info,info.seat)||revealed(info)?"":build(locked(info)),button("share-room",revealed(info)?"Invite spectators":"Invite friends","share"))}
       </section>`;
     }
 
@@ -126,7 +177,7 @@ const CampaignLobby=(()=>{
             ${build(false)}
           </div>
           ${msg(saved.length?"Choose a roster saved in this browser for this edition or open an .army.json file.":"No saved rosters for this edition in this browser. Build one or open an .army.json file.")}
-          <p class="cl-privacy">${icon("eye")}<span>The room sees your confirmed list, squad names and custom items. Other lists, codex notes and books stay private.</span></p>
+          <p class="cl-privacy">${icon("eye")}<span>${concealed(info)?"At the reveal, everyone":"The room"} sees your confirmed list, squad names and custom items. Other lists, codex notes and books stay private.</span></p>
           <section id="cp-army-preview" aria-live="polite" aria-label="Selected army"></section>
         </section>`,"Confirm army",async()=>{
           if(!candidate||busy||!present())return;
@@ -143,7 +194,7 @@ const CampaignLobby=(()=>{
       function controls(sending){
         confirm.disabled=sending||!candidate;
         choice.disabled=input.disabled=dialog.querySelector(".cl-build").disabled=sending;
-        confirm.textContent=sending?"Sharing…":choice.value==="keep"&&changed?"Restore original":"Confirm army";
+        confirm.textContent=sending?"Saving…":choice.value==="keep"&&changed?"Restore original":"Confirm army";
       }
       function clear(){
         candidate=null;error.textContent="";output.replaceChildren();delete output.dataset.over;confirm.disabled=true;
@@ -199,7 +250,7 @@ const CampaignLobby=(()=>{
     }
     function deployable(s,a){
       const i=a.seat;
-      return s.players[i]&&a.taken[i]&&!ready(a,i)&&!a.invalid?.[i]&&!excess(s,M.points(s,i));
+      return !revealed(a)&&s.players[i]&&a.taken[i]&&!ready(a,i)&&!a.invalid?.[i]&&!excess(s,M.points(s,i));
     }
     const carries=(s,id)=>s.relics?.some(r=>r.unit===id);
     // A select sends an explicit destination. A button sends its piece to
@@ -207,8 +258,8 @@ const CampaignLobby=(()=>{
     function move(s,a,selected,action,key,value){
       if(locked(a)||!deployable(s,a))throw Error("You cannot edit this deployment.");
       const d=M.deployment(s,a.seat),here="world/"+selected;
-      const world=id=>s.worlds.some(w=>w.id===id);
-      const targets=s.worlds.map(w=>"world/"+w.id).concat(Object.keys(d.fleets).map(id=>"fleet/"+id));
+      const zone=M.allowed(s,a.seat),world=id=>zone.some(w=>w.id===id);
+      const targets=zone.map(w=>"world/"+w.id).concat(Object.keys(d.fleets).map(id=>"fleet/"+id));
       if(action==="place-fleet"&&Object.hasOwn(d.fleets,key)&&world(value??selected)){
         d.fleets[key]=value??selected;
       }else if(action==="place-unit"&&Object.hasOwn(d.units,key)&&
@@ -225,14 +276,15 @@ const CampaignLobby=(()=>{
       if(!deployable(s,a))return panel(s,a);
       const i=a.seat,p=s.players[i],d=M.deployment(s,i),details=armyAt(s,i);
       const w=s.worlds.find(w=>w.id===selected),busy=locked(a);
+      const zone=M.allowed(s,i),legal=zone.some(x=>x.id===selected);
       const fleets=s.fleets.filter(f=>f.player===p.id),units=details.cards;
       const active=units.filter(u=>!u.reserve),warning=M.problem(s,i);
       const aboard=id=>active.filter(u=>u.fleet===id).length;
       const inOrbit=fleets.filter(f=>f.world===selected).length;
-      const ships=current=>s.worlds.map(x=>option(x.id,x.name,current)).join("");
+      const ships=current=>zone.map(x=>option(x.id,x.name,current)).join("");
       const targets=current=>'<optgroup label="Aboard fleet">'+
         fleets.map(f=>option("fleet/"+f.id,f.name+" · "+s.worlds.find(x=>x.id===f.world)?.name,current)).join("")+
-        '</optgroup><optgroup label="Surface">'+s.worlds.map(x=>option("world/"+x.id,x.name,current)).join("")+"</optgroup>";
+        '</optgroup><optgroup label="Surface">'+zone.map(x=>option("world/"+x.id,x.name,current)).join("")+"</optgroup>";
       function piece(x,isFleet){
         const action=isFleet?"place-fleet":"place-unit";
         const at=isFleet?d.fleets[x.id]:d.units[x.id];
@@ -240,24 +292,29 @@ const CampaignLobby=(()=>{
         const reserve=!isFleet&&s.operations&&!carries(s,x.id);
         const places=isFleet?ships(at):targets(at)+(reserve?option("reserve","Reserve",at):"");
         const stat=isFleet?unitsLabel(aboard(x.id))+" aboard":fmt(x.points)+" pts";
-        const target=w&&esc(isFleet?`Move ${x.name} into orbit above ${w.name}`:`Land ${x.name} on ${w.name}`);
+        const target=!legal?"Outside your deployment zone":esc(isFleet?`Move ${x.name} into orbit above ${w.name}`:`Land ${x.name} on ${w.name}`);
         return `<div class="cl-piece" data-id="${esc(x.id)}" data-here="${!!here}">
           <div><b>${esc(x.name)}${!isFleet&&carries(s,x.id)?" · Relic":""}</b><small>${stat}</small></div>
           <div><select name="${action}" data-v="${esc(x.id)}" aria-label="${esc(x.name)} · ${isFleet?"Orbit":"Deployment"}"${busy?" disabled":""}>${places}</select>
-            ${w?`<button type="button" data-cp="${action}" data-v="${esc(x.id)}"${busy||here?" disabled":""}
+            ${w?`<button type="button" data-cp="${action}" data-v="${esc(x.id)}"${busy||here||!legal?" disabled":""}
               ${here?"":`title="${target}" aria-label="${target}"`}>${icon(here?"check":"aim")}
               <span>${here?(isFleet?"In orbit":"Landed"):esc(w.name)}</span></button>`:""}</div>
         </div>`;
       }
-      const status=!a.online?"Reconnecting…":a.sending?"Syncing…":"Changes sync automatically.";
-      return `<section class="cp-lobby cp-deployment" data-selected="${esc(selected)}">
+      const status=!a.online?"Reconnecting…":a.sending?"Saving…":concealed(a)?
+        "Orders save privately. When everyone is ready, all deployments are revealed and locked.":"Changes sync automatically.";
+      const zoneButtons=zone.map(x=>button("zone-focus",x.name,x.id===selected?"aim":"",x.id,x.id===selected?"cl-current":"")).join("");
+      return `<section class="cp-lobby cp-deployment" data-selected="${esc(selected)}" data-allowed="${legal}">
         <div class="cl-title"><h2>Deployment</h2><span>${fmt(details.points)} pts</span></div>
         <div class="cl-limit">${team(p)} · ${limit(s)}</div>
-        <p class="cl-guidance" role="status">${status} Tap a planet, then tap its name beside a fleet or unit to deploy there. Use the lists to embark troops${s.operations?" or hold them in reserve":""}.</p>
+        <p class="cl-guidance" role="status">${status} Select a planet, then tap its name beside a fleet or unit. Use the lists to embark troops${s.operations?" or hold them in reserve":""}.</p>
         ${warning?'<p class="cp-callout">'+esc(warning)+'</p>':""}
-        ${w?`<div class="cl-destination"><b>${icon("aim")} ${esc(w.name)}</b><small>${inOrbit} ${inOrbit===1?"fleet":"fleets"} in orbit · ${unitsLabel(active.filter(u=>u.world===selected).length)} on the surface</small></div>`:""}
+        <div class="cl-list-title">${icon("orbit")} Your deployment zone</div>
+        ${w&&!legal?`<p class="cl-outside" role="status">${icon("warning")} ${esc(w.name)} is outside your deployment zone. Choose a planet below.</p>`:""}
+        <div class="cl-zone">${zoneButtons}</div>
+        ${legal?`<div class="cl-destination"><b>${icon("aim")} ${esc(w.name)}</b><small>${inOrbit} ${inOrbit===1?"fleet":"fleets"} in orbit · ${unitsLabel(active.filter(u=>u.world===selected).length)} on the surface</small></div>`:""}
         <div class="cl-list-title">${icon("ship")} Fleets · ${fleets.length}</div>
-        ${w&&fleets.length>1?button("place-fleets","Orbit here with all fleets","aim","","cp-wide",busy||fleets.every(f=>f.world===selected)):""}
+        ${w&&fleets.length>1?button("place-fleets","Orbit here with all fleets","aim","","cp-wide",busy||!legal||fleets.every(f=>f.world===selected)):""}
         ${fleets.map(f=>piece(f,true)).join("")}
         <div class="cl-list-title">${icon("shield")} ${unitsLabel(units.length)}${s.operations?" · "+(units.length-active.length)+" in reserve":""}</div>
         ${active.length>1?`<label>Move all active units<select name="place-active" data-v=""${busy?" disabled":""}>${option("","Choose destination…","")+targets("")}</select></label>`:""}

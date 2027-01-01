@@ -75,6 +75,31 @@ const CampaignMuster=(()=>{
   // reserves. An omitted purchase only appears on the host's draft.
   const troops=(s,p)=>s.units.filter(u=>u.player===p.id&&!u.omitted);
   const fleets=(s,p)=>s.fleets.filter(f=>f.player===p.id);
+  function allowed(s,i){
+    const p=s.players[i];
+    if(!p)return [];
+    if(p.deployWorlds===undefined)return s.worlds.slice();
+    return Array.isArray(p.deployWorlds)?s.worlds.filter(w=>p.deployWorlds.includes(w.id)):[];
+  }
+  function preferred(s,i){
+    const p=s.players[i],zone=allowed(s,i);
+    const capital=s.mode==="defence"&&s.defender===p.id?s.capital:null;
+    return (zone.find(w=>w.id===capital)||zone.find(w=>w.id===p.home)||zone[0]).id;
+  }
+  // Normalise after editing the host's draft, including when resizing the
+  // system removes worlds or a new defender has inherited a restricted zone.
+  function restrict(s,i){
+    const p=s.players[i];
+    if(p.deployWorlds!==undefined){
+      const ids=new Set(allowed(s,i).map(w=>w.id));
+      if(!ids.size)ids.add(p.home);
+      if(s.mode==="defence"&&s.defender===p.id)ids.add(s.capital);
+      p.deployWorlds=s.worlds.filter(w=>ids.has(w.id)).map(w=>w.id);
+    }
+    const zone=new Set(allowed(s,i).map(w=>w.id)),fallback=preferred(s,i);
+    for(const f of fleets(s,p))if(!zone.has(f.world))f.world=fallback;
+    for(const u of s.units)if(u.player===p.id&&!u.reserve&&!u.fleet&&!zone.has(u.world))D.place(u,fallback);
+  }
   const points=(s,i)=>troops(s,s.players[i]).reduce((sum,u)=>sum+u.points,0);
   const limitProblem=s=>s.pointsLimit===undefined||integer(s.pointsLimit,0,999999)?"":"Set the points limit from 0 to 999,999.";
   function budget(s,i){
@@ -84,10 +109,10 @@ const CampaignMuster=(()=>{
   }
   function problem(s,i){
     if(!integer(i,0,s.players.length-1))return "Choose an army first.";
-    const cost=limitProblem(s)||budget(s,i);
-    if(cost)return cost;
-    const p=s.players[i],army=troops(s,p);
-    const active=army.filter(u=>!u.reserve&&u.remaining>0);
+    const p=s.players[i];
+    const reason=limitProblem(s)||budget(s,i)||S.zoneProblem(s,p);
+    if(reason)return reason;
+    const active=troops(s,p).filter(u=>!u.reserve&&u.remaining>0);
     if(!active.length)return "Deploy at least one unit on the map.";
     if(s.mode==="defence"&&s.defender===p.id){
       if(!s.worlds.some(w=>w.id===s.capital&&w.owner===p.id))return "Give the defender control of the capital.";
@@ -222,6 +247,40 @@ const CampaignMuster=(()=>{
       s.fleets.every(f=>!f.boardedRound&&!f.fired&&f.hull===f.max)&&
       s.units.every(u=>!u.battles&&!u.wins&&!u.damage&&(u.reserve||u.remaining===u.max));
   }
+  function validateDeployment(s){
+    S.validate(s);
+    for(const p of s.players){
+      const error=S.zoneProblem(s,p);
+      check(!error,error);
+    }
+    return s;
+  }
+  // The shared lobby base must be identical for any starting positions of
+  // the same armies. Even the Vesper briefing names a reserve in the log.
+  function mask(state){
+    S.validate(state);
+    check(fresh(state),"Only a new campaign can enter deployment.");
+    const s=structuredClone(state);
+    s.log=[];
+    for(const [i,p] of s.players.entries()){
+      const ships=fleets(s,p),world=preferred(s,i);
+      for(const f of ships)f.world=world;
+      for(const u of s.units)if(u.player===p.id){
+        delete u.reserve;
+        u.remaining=u.max;u.damage=null;
+        D.place(u,null,ships[0].id);
+      }
+    }
+    return validateDeployment(s);
+  }
+  function restore(masked,plans){
+    S.validate(masked);
+    check(fresh(masked),"Deployment closes when play begins.");
+    check(Array.isArray(plans)&&plans.length===masked.players.length,"Check the starting deployments.");
+    const s=structuredClone(masked);
+    for(const [i,plan] of plans.entries())if(plan!==null)deploy(s,s.players[i],plan);
+    return validateDeployment(s);
+  }
   function apply(db,base,selections){
     return safe(()=>{
       const invalid=limitProblem(base);
@@ -249,10 +308,9 @@ const CampaignMuster=(()=>{
           check(!reason,reason);
         }
       }
-      S.validate(s);
-      return s;
+      return validateDeployment(s);
     });
   }
-  return {prepare,file,describe,fresh,points,problem,deployment,apply};
+  return {prepare,file,describe,fresh,allowed,restrict,points,problem,deployment,mask,restore,apply};
 })();
 if(typeof module!=="undefined")module.exports=CampaignMuster;

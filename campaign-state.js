@@ -47,6 +47,22 @@ const CampaignState=(()=>{
   function log(s,text){
     s.log.push({round:s.round,player:s.turn,text});
   }
+  // Starting areas constrain placement only. Once a campaign starts, orders
+  // and reinforcements use the ordinary movement and supply rules.
+  function zoneProblem(s,p,checkPositions=true){
+    const zone=p.deployWorlds;
+    if(zone===undefined)return "";
+    if(!Array.isArray(zone)||!between(zone.length,1,s.worlds.length)||new Set(zone).size!==zone.length||
+      Array.from(zone).some(id=>!world(s,id)))return "Choose a valid deployment zone.";
+    if(s.mode==="defence"&&s.defender===p.id&&!zone.includes(s.capital))
+      return "Include the capital in the defender’s deployment zone.";
+    if(!checkPositions)return "";
+    if(s.fleets.some(f=>f.player===p.id&&!zone.includes(f.world)))
+      return "Place all fleets inside your deployment zone.";
+    if(s.units.some(u=>u.player===p.id&&!u.reserve&&!u.omitted&&u.world&&!zone.includes(u.world)))
+      return "Place all ground units inside your deployment zone.";
+    return "";
+  }
   function create(config){
     const s=structuredClone(config);
     check(Array.isArray(s.players)&&s.players.length,"Choose your players.");
@@ -57,6 +73,10 @@ const CampaignState=(()=>{
       H.initialize(s);
     }
     validate(s);
+    for(const p of s.players){
+      const reason=zoneProblem(s,p);
+      check(!reason,p.name+" · "+reason);
+    }
     if(s.mode==="defence"){
       const capital=world(s,s.capital);
       check(capital.owner===s.defender,"Give the defender control of "+capital.name+" before starting.");
@@ -114,6 +134,8 @@ const CampaignState=(()=>{
     for(const p of s.players){
       check(typeof p.color==="string"&&/^#[\da-f]{6}$/i.test(p.color)&&worlds.has(p.home)&&between(p.score,0,24000),
         "Check the colour, home and score for "+p.name+".");
+      const zoneError=zoneProblem(s,p,false);
+      check(!zoneError,p.name+" · "+zoneError);
       check(between(s.fleets.filter(f=>f.player===p.id).length,1,8),"Choose 1 to 8 fleets for "+p.name+".");
       const troops=s.units.filter(u=>u.player===p.id);
       check(between(troops.length,1,3000),"Assign at least one unit and at most 3,000 to "+p.name+".");
@@ -490,6 +512,6 @@ const CampaignState=(()=>{
     if(next.operations)H.prune(next);
     return next;
   }
-  return {create,validate,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply};
+  return {create,validate,zoneProblem,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply};
 })();
 if(typeof module!=="undefined")module.exports=CampaignState;

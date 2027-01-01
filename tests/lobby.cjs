@@ -18,6 +18,8 @@ const limit=1259;
 const place=(name,id)=>'[name="place-'+name+'"][data-v="'+id+'"]';
 const foot=(p,a)=>p.click('#cp-foot [data-cp="'+a+'"]');
 const watchOnly=["claim","release","pick-army","build-roster","launch-room","end","move","deploy-army","ready","unready"];
+const locked=watchOnly.filter(a=>a!=="launch-room");
+const revealed='.cp-lobby[data-revealed="true"]';
 const rosterStore=p=>p.evaluate(()=>JSON.parse(localStorage["armies-of-heresy.v1"]));
 const state=p=>p.evaluate(()=>{
   const prefix="armies-of-heresy.campaign.v1.";
@@ -33,6 +35,71 @@ const file=roster=>({name:"column.army.json",mimeType:"application/json",
   buffer:Buffer.from(JSON.stringify({format:"armies/v1",...roster}))});
 const privateData=/PRIVATE-|Each brass stud|Bastonne’s Sappers|"(codex|inscriptions|profiles|books|pages)":/;
 
+// Check the actual response envelope, including proactive responses to
+// claims and submissions. Keep only the check results, never room payloads.
+function observe(p){
+  const checks=[];
+  p.on("response",response=>{
+    if(response.url()!==endpoint||!response.ok())return;
+    checks.push(response.json().then(({lobby,seat,snapshot})=>{
+      if(!lobby||!snapshot)return null;
+      const {plans,entries}=snapshot;
+      assert(snapshot.blind===true&&typeof snapshot.revealed==="boolean");
+      assert(plans.length===2&&entries.length===2);
+      if(snapshot.revealed){
+        assert(entries.every(e=>e?.ready&&e.payload)&&plans.every(Boolean));
+        return "revealed";
+      }
+      for(const [i,e] of entries.entries()){
+        if(i===seat){
+          assert(plans[i]&&(!e||e.payload));
+          continue;
+        }
+        assert(plans[i]===null,"Received another commander's starting plan");
+        assert(e?.hidden===true&&typeof e.chosen==="boolean"&&typeof e.ready==="boolean"&&
+          Object.keys(e).length===3,"Received more than another commander's public status");
+      }
+      return entries.every(e=>e?.chosen||e?.payload)?"sealed":"initial";
+    }).catch(e=>e));
+  });
+  return async stage=>{
+    const seen=await Promise.all(checks);
+    for(const result of seen)if(result instanceof Error)throw result;
+    assert(seen.includes(stage),"Missing room response for "+stage);
+  };
+}
+
+async function hidden(p,i){
+  const key=i===0?hostSeat:seat;
+  await p.waitForSelector(key+'[data-hidden="true"]');
+  assert.equal(await p.locator(key+" :is(.cl-count,.cl-manifest)").count(),0);
+  const s=await state(p),player=s.players[i];
+  // The original starter can remain in the neutral map. A replacement
+  // roster and actual unit positions must stay on the submitting device.
+  const snapshot=JSON.stringify(player)+" "+await p.textContent("#campaign");
+  assert(!(i===0?/Home Guard/:/Karsk Relief Column|Karsk signal pennant/).test(snapshot));
+  const ship=s.fleets.find(f=>f.player===player.id);
+  assert(s.units.filter(u=>u.player===player.id).every(u=>u.fleet===ship.id&&!u.reserve&&!u.world));
+}
+
+async function zones(host){
+  await host.click('[data-cp=page][data-v="2"]');
+  const select=(id)=>host.selectOption('#campaign [name="commander"]',id);
+  const checked=()=>host.locator('#campaign [name=zone]:checked').evaluateAll(xs=>xs.map(x=>x.value));
+  await select("p0");
+  assert.equal((await checked()).length,6);
+  await host.click('[data-cp=zone-only][data-v="w0"]');
+  assert.deepEqual(await checked(),["w0"]);
+  await act(host,"zone-all");assert.equal((await checked()).length,6);
+  for(const [id,a,b] of [["p0","w0","w2"],["p1","w3","w4"]]){
+    await select(id);
+    await host.click('[data-cp=zone-only][data-v="'+a+'"]');
+    await host.check('[name=zone][value="'+b+'"]');
+    assert.deepEqual(await checked(),[a,b]);
+  }
+  await host.click('[data-cp=page][data-v="0"]');
+}
+
 // Verify synchronisation from the actual saved map. No test-only app hooks.
 const arrived=(p,positions)=>p.waitForFunction(expected=>{
   const prefix="armies-of-heresy.campaign.v1.";
@@ -44,39 +111,53 @@ const arrived=(p,positions)=>p.waitForFunction(expected=>{
 },positions,{polling:200});
 
 async function deploy(host,guest,watcher){
-  for(const [p,other] of [[host,"p1"],[guest,"p0"]]){
+  for(const [p,other,worlds] of [[host,"p1",["w0","w2"]],[guest,"p0",["w3","w4"]]]){
     await p.waitForSelector("#cp-panel .cp-deployment");
     await p.waitForSelector("#cp-dialog",{state:"hidden"});
     assert.equal(await p.locator('.cl-piece[data-id^="'+other+'"]').count(),0);
     assert.equal(await p.locator('select[name=place-unit] option[value^="fleet/'+other+'"]').count(),0);
+    for(const target of ["fleet","unit","active"]){
+      const options=p.locator('select[name="place-'+target+'"]').first().locator("option");
+      const ids=await options.evaluateAll(xs=>xs.map(x=>x.value.replace(/^world\//,"")).filter(x=>/^w\d+$/.test(x)));
+      assert.deepEqual(ids,worlds);
+    }
+    await p.selectOption("#cp-world","w5");
+    await p.waitForSelector('.cp-deployment[data-allowed="false"] .cl-outside');
+    await unavailable(p,["place-fleet","place-unit","place-fleets"]);
     await fit(p);
   }
   await watcher.waitForSelector(choosing);
-  await watcher.locator(hostSeat+'[data-ready="false"][data-chosen="true"]').filter({hasText:"Home Guard"}).waitFor();
+  await watcher.waitForSelector(hostSeat+'[data-ready="false"][data-chosen="true"]');
+  await hidden(watcher,0);await hidden(watcher,1);
   await unavailable(watcher,watchOnly);
   assert.equal(await watcher.locator('[name^="place-"],[data-cp^="place-"]').count(),0);
   const deployed=await state(guest);
   const squad=name=>deployed.units.find(u=>u.player==="p1"&&u.name===name).id;
   const levy=squad("Winter Levy"),section=squad("First Section");
-  await guest.selectOption("#cp-world","w4");
+  await guest.tap('[data-cp=zone-focus][data-v="w4"]');
   await guest.waitForSelector('.cp-deployment[data-selected="w4"]');
   assert.match(await guest.getAttribute("#cp-chart canvas","aria-label"),/Ilex/);
   await Promise.all([
     host.selectOption(place("fleet","p0f0"),"w2"),
     guest.tap('[data-cp=place-fleet][data-v="p1f0"]')
   ]);
-  const fleets={p0f0:"w2",p1f0:"w4"};
-  await Promise.all([host,guest,watcher].map(p=>arrived(p,fleets)));
+  await Promise.all([arrived(host,{p0f0:"w2"}),arrived(guest,{p1f0:"w4"})]);
   await guest.selectOption(place("unit",levy),"fleet/p1f0");
   await arrived(guest,{[levy]:"p1f0"});
   await guest.tap('[data-cp=place-unit][data-v="'+section+'"]');
-  const positions={...fleets,[levy]:"p1f0",[section]:"w4"};
-  await Promise.all([host,guest,watcher].map(p=>arrived(p,positions)));
+  const positions={p1f0:"w4",[levy]:"p1f0",[section]:"w4"};
+  await arrived(guest,positions);
   await foot(host,"back-lobby");await host.waitForSelector(choosing);
-  await foot(guest,"ready");await host.waitForSelector(ready);
+  await foot(guest,"ready");
+  await Promise.all([host,guest,watcher].map(p=>p.waitForSelector(ready)));
   await unavailable(host,["launch-room"]);
-  await foot(host,"ready");
-  await host.waitForSelector("[data-cp=launch-room]:enabled");
+  await hidden(host,1);await hidden(guest,0);
+  await hidden(watcher,0);await hidden(watcher,1);
+  await watcher.selectOption("#cp-world","w4");
+  assert.doesNotMatch(await watcher.getAttribute("#cp-chart canvas","aria-label"),/Nightfall|on the ground/);
+  await act(watcher,"library");
+  assert.equal(await watcher.locator("#cp-dialog [data-cp=export],#cp-dialog [data-cp=chronicle]").count(),0);
+  await act(watcher,"dismiss");
   return positions;
 }
 
@@ -115,7 +196,8 @@ async function main(){
       return p;
     };
     host=await profile(1280,820);
-    const guest=await profile(320,740),watcher=await profile(820,1180);
+    const guest=await profile(320,740),watcher=await profile(820,1180),late=await profile(390,844);
+    const group=[host,guest,watcher,late],network=group.map(observe);
     const home=async(p,edition)=>{
       await p.goto(entry+"?campaign="+edition,{waitUntil:"commit"});
       await p.waitForSelector("#cp-home [data-cp=new]",{timeout:95000});
@@ -133,6 +215,7 @@ async function main(){
     assert.equal(Number(await cap.inputValue()),0);
     await cap.fill(String(limit));await cap.blur();
     await host.fill(title,"Karsk Watch");await host.locator(title).blur();
+    await zones(host);
     await act(host,"exit");await host.click("#campaign-open");
     await act(host,"continue-draft");
     assert.equal(await host.inputValue(title),"Karsk Watch");
@@ -149,6 +232,7 @@ async function main(){
     assert.match(await host.innerText(hostSeat),/Imperial Guard/);
     assert.equal(await host.getAttribute(hostSeat,"data-ready"),"false");
     assert.equal((await state(host)).pointsLimit,limit);
+    assert.deepEqual((await state(host)).players.map(p=>p.deployWorlds),[["w0","w2"],["w3","w4"]]);
     await act(guest,"join");
     await guest.fill('#cp-dialog [name="invite"]',invite.origin+invite.pathname);
     await submit(guest);
@@ -160,10 +244,14 @@ async function main(){
     await host.waitForSelector(taken+'[data-ready="false"]');
     await unavailable(host,["launch-room","end","move"]);
     await unavailable(guest,["launch-room","end","move"]);
-    await watcher.goto(base?invite.href:entry+invite.search+invite.hash,{waitUntil:"commit"});
-    await watcher.waitForSelector(taken,{timeout:95000});
-    assert(!new URL(watcher.url()).hash);
-    await unavailable(watcher,watchOnly);
+    const spectate=async p=>{
+      await p.goto(base?invite.href:entry+invite.search+invite.hash,{waitUntil:"commit"});
+      await p.waitForSelector(taken,{timeout:95000});
+      assert(!new URL(p.url()).hash);
+      await unavailable(p,watchOnly);
+      await hidden(p,0);await hidden(p,1);
+    };
+    await spectate(watcher);
     await Promise.all([host,guest,watcher].map(fit));
     console.log("Guard draft restored, invitation pasted on phone, tablet watching and launch held for an unready player.");
 
@@ -196,19 +284,17 @@ async function main(){
     await host.setInputFiles("#cp-army-file",file({...example,name:"Home Guard"}));
     await host.locator("#cp-army-preview").filter({hasText:"Home Guard"}).waitFor();
     await Promise.all([submit(host),submit(guest)]);
-    const positions=await deploy(host,guest,watcher);
-    for(const p of [guest,host,watcher]){
-      await p.waitForSelector(ready);
-      await p.locator(hostSeat+'[data-ready="true"]').filter({hasText:"Home Guard"}).waitFor();
-      await p.waitForSelector("#cp-dialog",{state:"hidden"});
-      assert((await p.innerText(ready)).includes(list.name));
-      assert((await p.innerText(ready)).includes(points));
-      await fit(p);
-    }
+    const ownPositions=await deploy(host,guest,watcher);
+    const positions={p0f0:"w2",...ownPositions};
+    await spectate(late);
+    await late.waitForSelector(ready);
+    await Promise.all(network.map(check=>check("sealed")));
+    console.log("Both deployment zones enforced. Hidden plans and submissions withheld from opponents and early and late spectators.");
     await unavailable(guest,["launch-room","end","deploy-army","pick-army"]);
     await unavailable(watcher,watchOnly);
     await guest.reload();await guest.waitForSelector(ready);
-    await arrived(guest,positions);
+    await arrived(guest,ownPositions);
+    await hidden(guest,0);
     await foot(guest,"unready");
     await host.waitForSelector(choosing);
     await unavailable(host,["launch-room"]);
@@ -219,13 +305,34 @@ async function main(){
     assert.equal(await guest.inputValue(place("fleet","p1f0")),"w4");
     await foot(guest,"ready");
     await host.waitForSelector(ready);
+    await hidden(host,1);
+    await foot(host,"ready");
+    await host.waitForSelector("[data-cp=launch-room]:enabled");
+    for(const p of group){
+      await p.waitForSelector(revealed);
+      await arrived(p,positions);
+      await unavailable(p,p===host?locked:watchOnly);
+      assert.equal(await p.locator('.cp-lobby-seat[data-hidden="true"]').count(),0);
+      assert((await p.innerText(hostSeat)).includes("Home Guard"));
+      assert((await p.innerText(ready)).includes(list.name));
+      assert((await p.innerText(ready)).includes(points));
+      const summary=p.locator(ready+" details.cl-manifest");
+      if(!await summary.evaluate(x=>x.open))await summary.locator("summary").click();
+      const world=summary.locator('[data-world="w4"]');
+      assert.match(await world.locator('[data-fleet="p1f0"]').innerText(),/Winter Levy/);
+      assert.match(await world.locator(".cl-ground").innerText(),/First Section/);
+      await fit(p);
+    }
+    await Promise.all(network.map(check=>check("revealed")));
+    await watcher.selectOption("#cp-world","w4");
+    assert.match(await watcher.getAttribute("#cp-chart canvas","aria-label"),/Nightfall/);
     console.log("Exact points limit, over-budget warning, both fleets, Guard squad placements, explicit readiness and reconnect passed.");
     await act(host,"launch-room");
     const review=await host.innerText("#cp-dialog");
     assert(review.includes(list.name)&&review.includes(points));
     await submit(host);
     await host.waitForSelector("[data-cp=end]");
-    for(const p of [host,guest,watcher]){
+    for(const p of group){
       await p.waitForSelector(".cp-lobby",{state:"detached"});
       await unavailable(p,["pick-army","launch-room","build-roster","deploy-army","ready","unready"]);
       const s=await state(p);
