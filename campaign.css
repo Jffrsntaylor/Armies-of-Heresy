@@ -110,6 +110,15 @@ body.cp-open #toast{bottom:76px;pointer-events:none;width:max-content;max-height
 .cp-sector>div:not(.cp-kicker){font-size:15px;color:var(--subtle);margin:5px 0;align-items:start;justify-content:space-between}
 .cp-sector strong{color:white;text-align:right}
 .cp-sightings .cp-kicker{color:#ffc26d}
+.cp-content button.cp-recon:not(:disabled){border-color:#547f83;color:#baefec;background-color:#0b292bbd}
+.cp-content button.cp-recon:not(:disabled):hover{background-color:#144041}
+.cp-scan{margin:10px 0 14px;padding:11px 13px;border:1px solid #4d7779;background:linear-gradient(120deg,#0c3234c9,#09161ee6)}
+.cp-scan>div:first-child{display:flex;gap:7px;align-items:center;font-weight:650;color:#a9e4df}
+.cp-scan>strong,.cp-scan>small{display:block;margin-top:7px}
+.cp-scan-counts{display:grid;grid-template-columns:repeat(3,1fr);border-block:1px solid #a3ece52e;margin-top:9px;padding:8px 0;text-align:center}
+.cp-scan-counts div+div{border-left:1px solid #a3ece52e}
+.cp-scan-counts b{display:block;font:650 21px var(--heading);color:#ebfff9}
+.cp-scan-counts span{display:block;font-size:14px;color:#c3e0df;padding-inline:3px}
 .cp-sighting{padding:12px 13px;margin:9px 0 13px;border:1px dashed #af8555;border-left:3px solid #dbac66;background:linear-gradient(115deg,#342817a6,#0b101ad9);overflow-wrap:anywhere}
 .cp-sighting>strong{display:block;color:#ffcf86;letter-spacing:.5px}
 .cp-sighting>small{display:block;margin-top:3px}
@@ -119,6 +128,8 @@ body.cp-open #toast{bottom:76px;pointer-events:none;width:max-content;max-height
 .cp-sighting-row b{display:flex;align-items:center;gap:6px;color:#dec398;font-size:14px;margin-bottom:2px}
 .cp-sighting-row svg{flex:none}
 .cp-sighting[data-cleared=true]{background:var(--glass);border-color:#847f75}
+.cp-sighting[data-probe=true]{border:1px solid #4d7779;border-left:3px solid #76c5bf;background:var(--glass);padding-bottom:3px}
+.cp-sighting[data-probe=true] .cp-sighting-side{border:0;padding:0;margin-top:0}
 .cp-sighting[data-cleared=true]>strong,.cp-sighting[data-cleared=true] .cp-sighting-row b{color:#cec7ba}
 .cp-dot{display:inline-block;border-radius:1px;transform:rotate(45deg);margin:0 8px 1px 3px;background:var(--team);width:9px;height:9px;flex:none;box-shadow:0 0 9px color-mix(in srgb,var(--team) 33%,transparent)}
 .cp-vessel,.cp-side{border:1px solid #ffffff25;border-left:2px solid var(--team);padding:11px 12px 7px;margin:8px 0;background:var(--glass)}

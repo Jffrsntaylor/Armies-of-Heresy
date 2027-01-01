@@ -17,6 +17,7 @@ const save=s=>JSON.parse(JSON.stringify(s));
 const squad=(s,id)=>s.units.find(u=>u.id===id);
 const end={type:"end"};
 const move=to=>({type:"move",fleet:"p0f0",to});
+const probe=(to,fleet="p0f0")=>({type:"probe",fleet,to});
 const space={type:"space",fleet:"p0f0",enemy:"p1f0",tactic:"intercept",counter:"broadside",die:6,other:1};
 function draft(game="fifth",n=2,mode="conquest"){
   const db=window.catalogues[game],s=D.preset(db,game,null,false);
@@ -97,6 +98,90 @@ test("Imperial Guard sees contacts from ships and ground troops, never from owne
   assert.deepEqual(F.project(s,"missing"),watcher);
   const own=F.project(s,"p0");own.players[0].roster.units[0].box="changed";
   assert.notEqual(s.players[0].roster.units[0].box,"changed");
+});
+
+test("A Guard probe takes one AP for a private snapshot without moving, gaining sight or opening combat",()=>{
+  const c=draft("fifth",3);
+  c.fleets[1].world="w2";c.fleets[2].world="w2";
+  for(const u of c.units.filter(u=>u.player==="p2"))D.place(u,null,"p2f0");
+  D.place(squad(c,"p1u1"),"w2");
+  D.place(squad(c,"p1u2"),"w3");
+  squad(c,"p1u3").reserve=true;
+  c.fleets.push({...D.fleet(c.players[1],1),hull:0,name:"Wreck"});
+  D.place(squad(c,"p1u4"),null,"p1f1");
+  c.worlds[2].site="shrine";c.worlds[2].relic="Hidden shrine";c.worlds[2].bearer="p1u1";
+  const initial=start(c),before=view(initial,"p0");
+  assert.deepEqual(F.probeTargets(before,"p0f0"),["w1","w2","w5"]);
+  assert.deepEqual(F.probeTargets(view(initial,null),"p0f0"),[]);
+  const result=play(initial,probe("w2")),v=view(result,"p0");
+  assert.equal(result.ap,initial.ap-1);
+  for(const key of ["units","fleets","worlds","players","turn","round","strikes","relics","convoys"]){
+    assert.deepEqual(result[key],initial[key],key);
+    assert.deepEqual(v[key],before[key],key);
+  }
+  assert.deepEqual(v.sight,before.sight);
+  assert.deepEqual(v.intel,before.intel);
+  assert.deepEqual(v.scans,[{world:"w2",round:1,turn:"p0",fleets:2,ground:1,
+    embarked:4+c.units.filter(u=>u.player==="p2").length}]);
+  assert(v.lastSeen.every(r=>r.world==="w2"&&!r.cleared&&r.turn==="p0"));
+  assert(v.lastSeen.some(r=>r.id==="p1u1"&&r.fleet===null));
+  assert(v.lastSeen.some(r=>r.id==="p1u0"&&r.fleet==="p1f0"));
+  assert(!v.lastSeen.some(r=>["p1u2","p1u3","p1u4","p1f1"].includes(r.id)));
+  assert.doesNotMatch(JSON.stringify(v),/Wreck|Hidden shrine|card-p[12]/);
+  assert.match(v.log.at(-1).text,/probe.*2 fleets/);
+  for(const id of ["p1","p2",null]){
+    const other=view(result,id);
+    assert.deepEqual(other,{...view(initial,id),ap:result.ap});
+    assert.deepEqual(F.probeTargets(other,"p0f0"),[]);
+  }
+  assert.throws(()=>F.order(result,{type:"ground",enemy:"p1",world:"w2",own:2,other:1}));
+  assert.throws(()=>F.order(result,space));
+  assert.throws(()=>F.order(result,{type:"strike",fleet:"p0f0",world:"w2",enemy:"p1",kind:"precise"}));
+  assert.deepEqual(view(play(result,move("w2")),"p0").scans,[]);
+});
+
+test("Only a linked, unseen target and the active commander's operational fleet can spend an AP",()=>{
+  const c=draft();
+  D.place(squad(c,"p0u4"),"w2");
+  c.fleets.push({...D.fleet(c.players[0],1),hull:0});
+  const s=start(c),copy=save(s);
+  for(const invalid of [probe("w0"),probe("w2"),probe("w3"),probe("unknown"),probe("w1","p0f1"),
+    probe("w4","p1f0"),probe("w1","missing"),{type:"probe",to:"w1"}]){
+    assert.throws(()=>F.order(s,invalid));
+  }
+  assert.throws(()=>F.order({...s,ap:0},probe("w1")),/1 AP/);
+  assert.throws(()=>F.order({...s,winner:"p0"},probe("w1")));
+  assert.throws(()=>F.order({...s,fog:false},probe("w1")));
+  assert.deepEqual(F.probeTargets({...s,fog:false},"p0f0"),[]);
+  assert.deepEqual(s,copy);
+  const scanned=view(play({...s,ap:1},probe("w1")),"p0");
+  assert.equal(scanned.ap,0);
+  assert.match(scanned.log.at(-1).text,/No enemy forces detected/);
+  assert.deepEqual(scanned.lastSeen,[]);
+  for(const edit of [x=>x.turn="p1",x=>x.round=2,x=>x.world="w0",x=>x.fleets=-1,x=>x.cargo="private"]){
+    const bad=save(scanned);edit(bad.scans[0]);
+    assert.throws(()=>F.validateView(bad));
+  }
+});
+
+test("A scan stays frozen between turns. An empty repeat clears obsolete reports without disclosing a retreat",()=>{
+  const c=draft();c.fleets[1].world="w1";
+  let s=play(start(c),probe("w1"),probe("w2"));
+  const first=view(s,"p0");
+  assert.equal(first.scans.length,2);assert.equal(first.lastSeen.length,9);
+  s=play(s,end,{type:"move",fleet:"p1f0",to:"w2"},end);
+  assert.deepEqual(view(s,"p0").lastSeen,first.lastSeen);
+  assert.deepEqual(view(s,"p0").scans,first.scans);
+  const cleared=play(save(s),probe("w1")),v=view(cleared,"p0");
+  assert.equal(v.scans.length,2);
+  assert.deepEqual(v.scans.find(r=>r.world==="w1"),{world:"w1",turn:"p0",round:2,fleets:0,ground:0,embarked:0});
+  assert(v.lastSeen.every(r=>r.world==="w1"&&r.cleared&&r.round===1));
+  const found=play(cleared,probe("w2")),fresh=view(found,"p0");
+  assert.equal(fresh.lastSeen.length,9);
+  assert(fresh.lastSeen.every(r=>r.world==="w2"&&!r.cleared&&r.round===2));
+  const contact=view(play(found,move("w2")),"p0");
+  assert.equal(contact.lastSeen.length,0);
+  assert.deepEqual(contact.scans.map(r=>r.world),["w1"]);
 });
 
 test("A projection cannot act as the referee, even if all forces are visible",()=>{
@@ -379,6 +464,15 @@ for(const [game,db] of Object.entries(window.catalogues))test(game+" supports fo
     const launched=F.assemble(tag(initial),[F.seat(all,0),null,F.seat(all,2),null]);
     assert.equal(launched.players[0].roster.name,example(db,game).name);
     const local=start(c,false);
+    for(const board of [launched,local]){
+      const f=board.fleets.find(f=>f.player===board.turn);
+      const targets=F.probeTargets(board,f.id);
+      assert(targets.length);
+      const scanned=play(board,probe(targets[0],f.id));
+      assert.equal(scanned.ap,board.ap-1);
+      assert.deepEqual(scanned.fleets,board.fleets);
+      assert.equal(view(scanned,board.turn).scans.length,1);
+    }
     for(const p of c.players){
       assert.ok(view(launched,p.id).players.find(q=>q.id===p.id).roster.units.every(u=>u.box));
       assert.ok(view(local,p.id).players.find(q=>q.id===p.id).roster.units.every(u=>u.id));

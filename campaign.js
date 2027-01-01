@@ -791,6 +791,18 @@ const Campaign=(()=>{
   const turnNumber=r=>s.players.findIndex(p=>p.id===r.turn)+1;
   const recentFirst=(a,b)=>b.round-a.round||turnNumber(b)-turnNumber(a);
   const sightings=()=>fogged()&&s.viewer?s.lastSeen||[]:[];
+  const scanAt=id=>fogged()&&s.viewer?s.scans?.find(r=>r.world===id):null;
+  function probeSummary(r){
+    if(!r)return "";
+    const tally=(n,label)=>`<div><b>${n}</b><span>${label}</span></div>`;
+    return `<section class="cp-scan">
+      <div>${CampaignAtlas.icon("probe")} Probe · Round ${r.round} · Turn ${turnNumber(r)}</div>
+      ${r.fleets||r.ground||r.embarked?
+        `<div class="cp-scan-counts">${tally(r.fleets,r.fleets===1?"Fleet":"Fleets")}${tally(r.ground,r.ground===1?"Ground unit":"Ground units")}${tally(r.embarked,"Embarked")}</div>`:
+        "<strong>No enemy forces detected.</strong>"}
+      <small>Snapshot at time of launch</small>
+    </section>`;
+  }
   function lastContact(id){
     if(inSight(id))return;
     const reports=sightings().filter(r=>!r.cleared&&r.world===id);
@@ -800,17 +812,18 @@ const Campaign=(()=>{
     return {round:latest.round,turn:turnNumber(latest),commander:player(latest.turn).name,
       fleets,units:reports.length-fleets};
   }
-  function contactReports(reports,links=false){
+  function contactReports(reports,mode="planet"){
     if(!reports.length)return "";
+    const links=mode==="history",scan=mode==="probe";
     const bySite=new Map();
     for(const r of reports.sort(recentFirst)){
       const key=[r.world,r.round,r.turn,r.player,r.cleared].join(":");
       if(!bySite.has(key))bySite.set(key,[]);
       bySite.get(key).push(r);
     }
-    const title=links?"Last known positions":"Last seen";
+    const title=scan?"Detected forces":links?"Last known positions":"Last seen";
     return `<section class="cp-sightings" aria-label="${title}">
-      <h3 class="cp-kicker">${CampaignAtlas.icon("history")}${title}</h3>
+      ${scan?"":`<h3 class="cp-kicker">${CampaignAtlas.icon("history")}${title}</h3>`}
       ${[...bySite.values()].map(group=>{
         const r=group[0],p=player(r.player);
         const vessels=group.filter(x=>x.kind==="fleet");
@@ -818,16 +831,16 @@ const Campaign=(()=>{
         const shipIds=new Set(vessels.map(f=>f.id));
         const row=(label,symbol,list)=>list.length?`<div class="cp-sighting-row">
           <b>${icon(symbol)}${esc(label)}</b><span>${list.map(x=>esc(x.name)).join(" · ")}</span></div>`:"";
-        return `<article class="cp-sighting" data-cleared="${r.cleared}">
+        return `<article class="cp-sighting" data-cleared="${r.cleared}" data-probe="${scan}">
           ${links?button("go",world(r.world).name,"aim",r.world,"cp-wide"):""}
-          <strong>Round ${r.round} · Turn ${turnNumber(r)}</strong>
-          <small>${esc(player(r.turn).name)} in command</small>
+          ${scan?"":`<strong>Round ${r.round} · Turn ${turnNumber(r)}</strong>
+          <small>${esc(player(r.turn).name)} in command</small>`}
           <div class="cp-sighting-side">${team(p)}</div>
           ${row("In orbit","ship",vessels)}
           ${vessels.map(f=>row("Aboard "+f.name,"shield",troops.filter(u=>u.fleet===f.id))).join("")}
           ${row("Embarked","shield",troops.filter(u=>u.fleet&&!shipIds.has(u.fleet)))}
           ${row("On the surface","shield",troops.filter(u=>!u.fleet))}
-          <small>${r.cleared?"Cleared on last check · Historical position":"Unconfirmed · Positions may have changed"}</small>
+          ${scan?"":`<small>${r.cleared?"Cleared on last check · Historical position":"Unconfirmed · Positions may have changed"}</small>`}
         </article>`;
       }).join("")}</section>`;
   }
@@ -838,7 +851,7 @@ const Campaign=(()=>{
     const zones=deploying&&lobby()&&live.info().seat>=0?CampaignMuster.allowed(s,live.info().seat).map(w=>w.id):[];
     map.update({seed:s.seed,star:s.star,selected,links:s.links,destinations:plot?S.neighbors(s,selected):zones,worlds:s.worlds.map(w=>({
       ...w,...(hidden?{site:w.site,relic:s.relics?.some(r=>r.world===w.id)}:ops.mapMeta(s,w)),fog:!inSight(w.id),color:player(w.owner)?.color||null,
-      lastSeen:lastContact(w.id),
+      lastSeen:lastContact(w.id),scan:scanAt(w.id),
       garrisons:s.players.map(p=>({color:p.color,units:troops.filter(u=>u.world===w.id&&u.player===p.id).length})).filter(x=>x.units),
       ground:troops.filter(u=>u.world===w.id).length,
       fleets:onWorld(w.id).filter(f=>visible(f)&&f.hull).map(f=>({color:player(f.player).color,name:f.name,
@@ -1138,7 +1151,12 @@ const Campaign=(()=>{
         ${!seen?"":`<div>${fogged()?"Your supply":"Supply"} <strong>${supplied?"Connected":player(s.viewer||p.id).home===w.id?"Home reserves":"Out of supply"}</strong></div>`}</div>`;
     if(!seen){
       const history=contactReports(sightings().filter(r=>!r.cleared&&r.world===w.id));
-      html+=history||help(s.viewer?"No contact. Bring a fleet into orbit or deploy troops on the surface to see enemy forces here.":"Spectator view · Force positions are hidden.");
+      const scan=scanAt(w.id),withinRange=!readOnly&&launchers(w.id).length>0;
+      if(withinRange)html+=button("probe-here",scan?"Scan again · 1 AP":"Send probe · 1 AP","aim",w.id,"cp-wide cp-recon",!available);
+      if(scan||history)html+=probeSummary(scan)+history;
+      else html+=help(!s.viewer?"Spectator view · Force positions are hidden.":withinRange?
+        "Scan from a neighbouring fleet, or bring troops or ships here for continuing sight.":
+        "No contact. Bring a fleet within one route to send a probe, or deploy forces here for continuing sight.");
     }
     html+=ops.header(s,!readOnly)+ops.sector(s,w,!readOnly);
     if(!readOnly&&seen){
@@ -1161,6 +1179,8 @@ const Campaign=(()=>{
           if(cargo.length)actions.push(button("land","Land troops","down",f.id,enemies.length?"":"primary",!available||enemies.length));
           if(local.length)actions.push(button("embark","Embark","up",f.id,"",!available||enemies.length));
           actions.push(button("move","Move","ship",f.id,"",!available));
+          if(fogged()&&F.probeTargets(s,f.id).length)
+            actions.push(button("probe","Recon probe · 1 AP","aim",f.id,"cp-recon",!available));
         }
         if(f.hull<f.max){
           const reason=S.error(s,{type:"repair",fleet:f.id});
@@ -1197,7 +1217,7 @@ const Campaign=(()=>{
     const opts=[{id:"all",name:"All players"},{id:"here",name:"At "+world(selected).name},...s.players];
     if(fogged()&&s.viewer)opts.splice(1,0,{id:"history",name:"Last known positions"});
     const history=contactReports(sightings().filter(r=>unitFilter==="here"?r.world===selected:
-      ["all","history",r.player].includes(unitFilter)),true);
+      ["all","history",r.player].includes(unitFilter)),"history");
     const head=ops.header(s,editable())+select("Show forces","filter",choices(opts,unitFilter));
     if(unitFilter==="history")return head+(history||msg("No lost contacts. Enemy positions appear here when you lose sight of them."));
     return head+s.players.filter(p=>["all","here",p.id].includes(unitFilter)).map(p=>{
@@ -1252,6 +1272,7 @@ const Campaign=(()=>{
         msg(limitLabel(s)+". Reserves and equipment count. Fleets cost no points. Under Forces, choose each commander’s starting planets. These limits end when play begins.")+
         msg("Only you can see your deployment until the final Ready locks it. If seats are open, the host can cover them after all seated players are ready.")+
         (s.fog?help(fogRule)+msg("An amber clock marks the last known position of an enemy. R2 · T3 means round 2, the third commander’s turn. Select that planet for the report, or choose Units → Last known positions. A new sighting replaces the old one. Checking an empty planet clears its marker. Spectators have no contact history."):"")+
+        (s.fog?msg("Reconnaissance · Spend 1 AP from an operational fleet to scan an unseen planet one route away. Only you receive the fleet, cargo and ground report. A probe leaves your fleet in place and provides no ongoing sight. Scan again to refresh it."):"")+
       `<h3>1 · Secure orbit</h3>${msg("Each action point (AP) buys one order. Move one route or engage an enemy fleet at the same world. Broadside beats screen, screen beats intercept and intercept beats broadside.")}
       ${msg("Roll D6 plus twice attack for broadside, twice armour for screen, or attack plus armour for intercept. Add 2 for the winning tactic. A tie damages both ships. The loser takes 1 damage, or 2 when beaten by 3 or more, and retreats. Disabled fleets return home with their cargo.")}
       <h3>2 · Land and fight</h3>${msg("Hostile ships stop transfers and scoring. Select Land troops to disembark one or more units. On an empty world this claims it. Against a garrison, fight on the tabletop using Battle Mode or enter a result.")}
@@ -1304,7 +1325,7 @@ const Campaign=(()=>{
         if(a.type==="board"||a.type==="ground")encounter=null;
       }
       plot=null;
-      if(a.type==="move")selected=a.to;
+      if(a.type==="move"||a.type==="probe")selected=a.to;
       if(a.type==="end"){
         unitFilter="all";
         selected=s.fleets.find(f=>f.player===s.viewer&&f.hull)?.world||s.sight[0]||player(s.turn).home;
@@ -1349,7 +1370,16 @@ const Campaign=(()=>{
     box.close();paint(true);
     if(a.type==="move"&&inSight(from))map.travel?.(from,a.to,player(s.turn).color);
     const text=s.log.at(-1)?.text||"Order complete.";
-    if(a.type==="strike"){
+    if(a.type==="probe"){
+      const scan=scanAt(a.to);
+      if(!scan)return;
+      map.focus(a.to);
+      prompt("Probe report",flag(world(a.to).name,"orbit")+probeSummary(scan)+
+        contactReports(sightings().filter(r=>!r.cleared&&r.world===a.to),"probe")+
+        msg(fleet(a.fleet).name+" remains at "+world(fleet(a.fleet).world).name+". "+s.ap+" AP left.")+
+        button("dismiss","View planet","aim","",primary)+
+        button("go","Return to "+fleet(a.fleet).name,"ship",fleet(a.fleet).world,"cp-wide"));
+    }else if(a.type==="strike"){
       prompt("Orbital strike",flag(world(selected).name,"aim")+help(text)+
         button("dismiss","Return to orders","back","",primary));
     }else if(["space","ground","board"].includes(a.type)){
@@ -1362,6 +1392,28 @@ const Campaign=(()=>{
         button("dismiss","Return to map","back","",primary));
     }else if(s.winner)notice(s.winner==="draw"?"Draw":player(s.winner).name+" wins the campaign.");
     else notice(a.type==="end"?player(s.turn).name+" now in command.":text);
+  }
+  function launchers(to){
+    return s.fleets.filter(f=>F.probeTargets(s,f.id).includes(to));
+  }
+  function planProbe(source,to){
+    if(!fogged()||!editable()||!s.ap)fail("You need an available order to launch a probe.");
+    const ships=to?launchers(to):[fleet(source)];
+    const targets=to?[world(to)]:F.probeTargets(s,source).map(world);
+    if(!ships[0]||!targets[0])fail("Choose an unseen planet linked to your fleet.");
+    const base=f=>f.name+" · "+world(f.world).name;
+    const from=ships.length===1?msg("Launching from "+base(ships[0])):
+      select("Launch fleet","probeFrom",ships.map(f=>option(f.id,base(f),ships[0].id)).join(""));
+    const target=to?flag(world(to).name,"orbit"):select("Target planet","probeTo",choices(targets,targets[0].id));
+    prompt("Reconnaissance probe",from+target+
+      help("Scan enemy ships, embarked units and ground troops without moving. Only you receive the report.")+
+      msg("One scan costs 1 AP, even if the planet is empty. Later movements stay hidden."),
+      "Launch probe · 1 AP",v=>{
+        const fleet=v.probeFrom||ships[0].id,destination=v.probeTo||to;
+        if(!editable()||!s.ap||!F.probeTargets(s,fleet).includes(destination))
+          fail("Check your fleet, target and remaining orders.");
+        applyOrder({type:"probe",fleet,to:destination});
+      });
   }
   function destinations(f){
     const options=S.neighbors(s,f.world).map(world);
@@ -1588,6 +1640,8 @@ const Campaign=(()=>{
         break;
       }
       case "toggle-units":for(const x of box.querySelectorAll('[name="squad"]'))x.checked=key==="all";break;
+      case "probe":planProbe(key);break;
+      case "probe-here":planProbe(null,key);break;
       case "move":plot=key;map.reset();paint(true);break;
       case "cancel-move":plot=null;paint(true);break;
       case "travel":{const [f,to]=key.split(":");applyOrder({type:"move",fleet:f,to});break;}

@@ -37,6 +37,15 @@ const CampaignFog=(()=>{
     for(const u of s.units)if(u.player===id&&u.world&&living(u))seen.add(u.world);
     return s.worlds.filter(w=>seen.has(w.id)).map(w=>w.id);
   }
+  // Both the order picker and the referee derive range without consulting
+  // the target's occupants. A disabled ship or a garrison cannot launch.
+  function probeTargets(s,fleet){
+    if(!s?.fog||s.winner||s.viewer!==undefined&&s.viewer!==s.turn)return [];
+    const f=ship(s,fleet);
+    if(!f?.hull||f.player!==s.turn)return [];
+    const sight=visible(s,s.turn);
+    return S.neighbors(s,f.world).filter(id=>!sight.includes(id));
+  }
 
   // Use the same contact boundary for both the live map and the moment a
   // piece disappears. A sighting never contains a purchase or battle card.
@@ -50,7 +59,7 @@ const CampaignFog=(()=>{
   const forceKeys=({fleets,units})=>new Set([...fleets.map(f=>"fleet:"+f.id),...units.map(u=>"unit:"+u.id)]);
   const reportFields="kind id player name world fleet round turn cleared";
   const reportKeys=new Set(reportFields.split(" "));
-  function remember(before,after){
+  function remember(before,after,probe=null){
     // Keep one report per enemy and seat, even if that commander is
     // disconnected. A previously lost contact never follows a hidden move.
     // Only a loss witnessed on this order can retire the marker. Never
@@ -59,12 +68,17 @@ const CampaignFog=(()=>{
     const inactive=forceKeys({fleets:after.fleets.filter(f=>!f.hull),
       units:after.units.filter(u=>!living(u)||disabled.has(u.fleet))});
     after.sightings=before.players.map(({id},i)=>{
-      const old=forces(before,id,new Set(visible(before,id)));
+      // A probe samples one planet for the launching seat only. Feed that
+      // one sample into contact history, never into live sight or combat.
+      const target=id===before.turn?probe:null;
+      const previous=new Set(visible(before,id));
+      if(target)previous.add(target);
+      const old=forces(before,id,previous);
       const sight=new Set(visible(after,id)),current=forceKeys(forces(after,id,sight));
       const reports=new Map();
       for(const r of before.sightings?.[i]||[]){
         const key=contactKey(r);
-        if(!current.has(key))reports.set(key,{...r,cleared:r.cleared||sight.has(r.world)});
+        if(!current.has(key))reports.set(key,{...r,cleared:r.cleared||sight.has(r.world)||r.world===target});
       }
       const orbits=new Map(old.fleets.map(f=>[f.id,f.world]));
       function lost(piece,kind,world){
@@ -81,12 +95,44 @@ const CampaignFog=(()=>{
       for(const u of old.units)lost(u,"unit",u.world||orbits.get(u.fleet));
       return [...reports.values()];
     });
+    if(after.probes){
+      const sightByPlayer=new Map(after.players.map(p=>[p.id,new Set(visible(after,p.id))]));
+      after.probes=after.probes.filter(r=>!sightByPlayer.get(r.turn)?.has(r.world)&&
+        !(r.turn===before.turn&&r.world===probe));
+    }
+  }
+  const scanFields="world round turn fleets ground embarked";
+  function recordProbe(s,a){
+    const i=s.players.findIndex(p=>p.id===s.turn);
+    const scan={world:a.to,round:s.round,turn:s.turn,fleets:0,ground:0,embarked:0};
+    for(const r of s.sightings[i]){
+      if(r.cleared||r.world!==a.to)continue;
+      if(r.kind==="fleet")scan.fleets++;
+      else if(r.fleet)scan.embarked++;
+      else scan.ground++;
+    }
+    // Keep a dated return even for a completely empty planet. The journal
+    // preserves earlier counts when a rescan or a visit supersedes it.
+    (s.probes??=[]).push(scan);
+    const count=(n,label)=>n+" "+label+(n===1?"":"s");
+    const summary=scan.fleets||scan.ground||scan.embarked?
+      [count(scan.fleets,"fleet"),count(scan.ground,"ground unit"),count(scan.embarked,"embarked unit")].join(" · "):
+      "No enemy forces detected";
+    return "Reconnaissance probe from "+ship(s,a.fleet).name+" to "+where(s,a.to).name+". "+summary+".";
   }
   function validateReports(v){
     // Pre-upgrade fog saves have no history. Never infer past deployments.
     const reports=v.lastSeen??[];
     check(v.sightings===undefined&&Array.isArray(reports)&&(v.viewer||!reports.length));
     const used=forceKeys(v),index=id=>v.players.findIndex(p=>p.id===id);
+    const scans=v.scans??[];
+    check(v.probes===undefined&&Array.isArray(scans)&&unique(scans.map(r=>r?.world)));
+    for(const r of scans){
+      check(object(r)&&Object.keys(r).every(k=>scanFields.split(" ").includes(k)));
+      check(v.viewer&&r.turn===v.viewer&&where(v,r.world)&&!v.sight.includes(r.world)&&Number.isInteger(r.round)&&r.round>0&&r.round<=v.round&&
+        (r.round<v.round||index(r.turn)<=index(v.turn)));
+      check([r.fleets,r.ground,r.embarked].every(n=>Number.isInteger(n)&&n>=0&&n<=12000)&&r.fleets<=32);
+    }
     for(const r of reports){
       check(object(r)&&Object.keys(r).every(k=>reportKeys.has(k)));
       check(["unit","fleet"].includes(r.kind)&&text(r.id,2048)&&!used.has(contactKey(r)));
@@ -135,6 +181,7 @@ const CampaignFog=(()=>{
     v.worlds=s.worlds.map(w=>fields(w,"id name type x y z owner value defence site"));
     const live=forces(s,viewer,seen);
     v.lastSeen=viewer?(s.sightings?.[s.players.findIndex(p=>p.id===viewer)]||[]).map(r=>fields(r,reportFields)):[];
+    v.scans=viewer?(s.probes||[]).filter(r=>r.turn===viewer).map(r=>fields(r,scanFields)):[];
     v.fleets=live.fleets
       .map(f=>fields(f,"id player name world hull max attack armor boardedRound fired"));
     v.units=live.units
@@ -257,6 +304,7 @@ const CampaignFog=(()=>{
     check(Array.isArray(picks)&&picks.length===initial.players.length,"Check the submitted commanders.");
     const s=structuredClone(initial);
     delete s.sightings;
+    delete s.probes;
     s.log=[];
     const owners=new Map(s.units.map(u=>[u.id,u.player]));
     for(const [i,p] of s.players.entries())if(picks[i]!==null)place(s,p,structuredClone(picks[i]),owners);
@@ -289,7 +337,12 @@ const CampaignFog=(()=>{
     check(object(a)&&!s.winner,"Choose an order in an active campaign.");
     const actor=s.turn;
     let next,report;
-    if(a.type==="note"||a.type==="rename"){
+    if(a.type==="probe"){
+      check(s.ap>0,"You need 1 AP to launch a reconnaissance probe.");
+      check(probeTargets(s,a.fleet).includes(a.to),"Choose an unseen planet one route from an operational fleet you command.");
+      next=structuredClone(s);
+      next.ap--;
+    }else if(a.type==="note"||a.type==="rename"){
       next=structuredClone(s);
       if(a.type==="note"){
         check(text(a.text,420),"Enter a note up to 420 characters.");report=a.text.trim();
@@ -322,11 +375,12 @@ const CampaignFog=(()=>{
           " = "+y+". "+(x===y?"Draw. Both lose 1 hull.":x>y?"Victory. Enemy driven off.":"Defeat. Your fleet withdrew.");
       }else report=events[0]?.text||"Order complete.";
     }
+    remember(s,next,a.type==="probe"?a.to:null);
+    if(a.type==="probe")report=recordProbe(next,a);
     next.log.push({round:s.round,player:actor,text:report,private:true});
-    remember(s,next);
     S.validate(next);
     return next;
   }
-  return {visible,project,contacts,validateView,seat,assemble,order};
+  return {visible,probeTargets,project,contacts,validateView,seat,assemble,order};
 })();
 if(typeof module!=="undefined")module.exports=CampaignFog;

@@ -342,7 +342,7 @@ const CampaignMap=(()=>{
       const badges=counters(body,active&&w>350?4:tight?2:small?3:4);
       const marks=[];
       for(const mark of p.marks){
-        if(mark.key==="convoy"||mark.key==="history")badges.push(mark);
+        if(mark.key==="convoy"||mark.key==="history"||mark.key==="probe")badges.push(mark);
         else marks.push(mark);
       }
       // A lone site and a single counter can share the second line on
@@ -429,7 +429,7 @@ const CampaignMap=(()=>{
           ctx.fillStyle=tint;ctx.beginPath();ctx.moveTo(start,base-5);ctx.lineTo(start+11,base-5);
           ctx.lineTo(start+10,base+3);ctx.lineTo(start+5.5,base+6);ctx.lineTo(start+1,base+3);ctx.closePath();ctx.fill();
         }else if(!item.more)vessel(ctx,start+6,base,tint,.85);
-        ctx.fillStyle=item.key==="history"?tint:"#f6edda";
+        ctx.fillStyle=item.key==="history"||item.key==="probe"?tint:"#f6edda";
         ctx.fillText(item.n,start+item.w/2+(item.more?0:8),base);
         start+=item.w+7;
       }

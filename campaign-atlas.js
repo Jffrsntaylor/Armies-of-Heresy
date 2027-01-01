@@ -4,6 +4,7 @@
 // a 24-unit square so the canvas and inline SVG can share them at any scale.
 const CampaignAtlas=(()=>{
   const symbols={
+    probe:"M21.5 9A10 10 0 1 1 15 2.5M17.8 10.5A6 6 0 1 1 13.5 6.2M12 12l8-8M13 12a1 1 0 1 1-2 0 1 1 0 1 1 2 0",
     history:"M12 2a10 10 0 1 1 0 20 10 10 0 1 1 0-20ZM12 6v6l4 3",
     fog:"M2 3l20 18M8 6a10 10 0 0 1 4-1q6 0 11 7a20 20 0 0 1-4 4M5 8a19 19 0 0 0-4 4q5 7 11 7a11 11 0 0 0 4-1M9 10a4 4 0 0 0 5 5",
     depot:"M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M8 4l9 5v4",
@@ -46,6 +47,11 @@ const CampaignAtlas=(()=>{
         marks.push({key:"history",color:"#ffc26d",n:`R${r.round}·T${r.turn}`,
           text:`Last seen · Round ${r.round} · Turn ${r.turn} · ${r.commander} · `+
             `${r.fleets} ${r.fleets===1?"fleet":"fleets"} · ${r.units} ${r.units===1?"unit":"units"}`});
+      }
+      const scan=w.scan;
+      if(scan&&!scan.fleets&&!scan.ground&&!scan.embarked){
+        marks.push({key:"probe",color:"#8eddd8",n:"R"+scan.round,
+          text:"Probe · Round "+scan.round+" · No enemy forces detected at launch"});
       }
       return marks;
     }

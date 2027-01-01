@@ -92,6 +92,9 @@ test("Fog locks directly into personal maps and resolves orders only for the act
   assert(contact.state.fleets.some(f=>f.player==="p1"));
   const battle=await map(await call("a","battle",{rev:7,encounter:snapshot}),"p0");
   assert.equal(battle.encounter,snapshot);
+  const probe=async(device,rev,fleet,to)=>call(device,"order",{rev,
+    order:await W.wrap(room,"order."+rev,{type:"probe",fleet,to})});
+  assert.equal((await probe("a",8,"p0f0","w2")).status,403);
   assert.equal((await map(await call("b","read"),"p1")).encounter,null);
   assert.equal((await move("a",8,"w0")).status,403);
   assert.equal((await call("a","battle",{rev:8,encounter:null})).rev,9);
@@ -112,6 +115,19 @@ test("Fog locks directly into personal maps and resolves orders only for the act
   assert.deepEqual(recovered.state.lastSeen,left.state.lastSeen);
   const own=await map(await call("a","read"),"p0");
   assert(own.state.lastSeen.some(r=>r.player==="p1")&&own.state.lastSeen.every(r=>r.player!=="p0"));
+  assert.equal((await probe("a",15,"p0f0","w0")).status,403);
+  assert.equal((await probe("b",15,"p1f0","w3")).error,"order");
+  assert.equal((await probe("b",15,"p0f0","w0")).error,"order");
+  const result=await map(await probe("b",15,"p1f0","w1"),"p1");
+  assert.equal(result.state.ap,recovered.state.ap-1);
+  assert.equal(result.state.scans[0].world,"w1");
+  assert.equal(result.state.scans[0].fleets,1);
+  assert.deepEqual(result.state.sight,recovered.state.sight);
+  assert.deepEqual(result.state.fleets,recovered.state.fleets);
+  assert.equal((await probe("b",15,"p1f0","w1")).status,409);
+  assert.deepEqual((await map(await call("b","read"),"p1")).state,result.state);
+  assert.deepEqual((await map(await call("a","read"),"p0")).state,{...own.state,ap:own.state.ap-1});
+  assert.deepEqual((await map(await call("c","read"),null)).state.scans,[]);
 });
 
 test("Lobby isolates lists by seat, requires confirmation, and locks them at host launch",async t=>{
