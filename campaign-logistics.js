@@ -35,6 +35,7 @@ const CampaignLogistics=(()=>{
   // A bastion can defend its own walls while troops attack on the surface.
   // That exception never supplies another world or admits a relief convoy.
   function connected(s,p,bastionId=null){
+    if(s.intel)return new Set(s.viewer===p?s.intel.supply:[]);
     const available=new Set(s.worlds.filter(w=>w.owner===p).map(w=>w.id));
     for(const f of s.fleets)if(f.player!==p&&f.hull>0)available.delete(f.world);
     for(const u of s.units)if(u.player!==p&&u.world!==bastionId&&u.remaining>0&&!u.reserve&&!u.omitted)
@@ -53,6 +54,7 @@ const CampaignLogistics=(()=>{
     return !!s.operations&&connected(s,p).has(id);
   }
   function active(s,id){
+    if(s.intel)return s.intel.active.includes(id);
     const w=world(s,id);
     return !!(s.operations&&w?.owner&&w.site&&w.site!=="none"&&
       connected(s,w.owner,w.site==="bastion"?id:null).has(id));
@@ -64,7 +66,7 @@ const CampaignLogistics=(()=>{
     return owned.filter(w=>open.has(w.id)).length;
   }
   const income=(s,p)=>s.operations?s.operations.income+count(s,p,"depot"):0;
-  const relay=(s,p)=>s.operations&&count(s,p,"relay")?1:0;
+  const relay=(s,p)=>s.intel?Number(s.intel.relay.includes(p)):s.operations&&count(s,p,"relay")?1:0;
   function bastion(s,id,p){
     const w=world(s,id);
     return w?.owner===p&&w?.site==="bastion"&&active(s,id)?2:0;
@@ -77,7 +79,7 @@ const CampaignLogistics=(()=>{
   }
   const cost=(s,u)=>s.operations?Math.max(1,missing(u)-discount(s,u.player)):0;
   const refit=(s,f)=>s.operations?Math.max(1,f.max-f.hull-discount(s,f.player)):0;
-  function validate(s){
+  function validate(s,view=false){
     const o=s.operations;
     check(between(o.start,0,30)&&between(o.income,0,10)&&between(o.delay,1,3)&&
       (o.since===undefined||between(o.since,1,s.round)),"Check starting RP, income and convoy delay.");
@@ -86,7 +88,7 @@ const CampaignLogistics=(()=>{
     // player could have earned even if they held every depot from the start.
     const maximum=o.start+(s.round-(o.since??1))*(o.income+s.worlds.filter(w=>w.site==="depot").length);
     const balance=new Map(s.players.map(p=>[p.id,p.rp]));
-    for(const p of s.players)check(between(p.rp,0,maximum),"Invalid RP balance for "+p.name+".");
+    for(const p of s.players)check(view&&p.id!==s.viewer?p.rp===undefined:between(p.rp,0,maximum),"Invalid RP balance for "+p.name+".");
     const units=new Map();
     for(const u of s.units){
       check(u.reserve===undefined||typeof u.reserve==="boolean","Invalid reserve status for "+u.name+".");

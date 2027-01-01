@@ -186,6 +186,21 @@ const CampaignMap=(()=>{
     if(gas)ring(0);
   }
 
+  // A cool veil and fine engraved lines mark worlds beyond sensor range.
+  // Draw underneath the owner ring and reticle to keep navigation intact.
+  function fog(ctx,{x,y,r}){
+    ctx.save();ctx.translate(x,y);
+    ctx.beginPath();ctx.arc(0,0,r,0,TAU);ctx.clip();
+    const veil=ctx.createLinearGradient(-r,-r,r,r);
+    veil.addColorStop(0,"#9fbdcf8c");veil.addColorStop(.55,"#304258b8");veil.addColorStop(1,"#101729ce");
+    ctx.fillStyle=veil;ctx.fillRect(-r,-r,2*r,2*r);
+    ctx.beginPath();
+    for(let i=-2*r;i<2*r;i+=Math.max(5,r/6)){
+      ctx.moveTo(i-r,r);ctx.lineTo(i+r,-r);
+    }
+    ctx.strokeStyle="#b9e2ff47";ctx.lineWidth=1;ctx.stroke();
+    ctx.restore();
+  }
   function reticle(ctx,p,active,hover){
     const {x,y,r,body}=p,color=body.color||"#dcbb81",outer=r+4;
     if(body.color||active||hover)circle(ctx,x,y,outer,null,color,1.55);
@@ -250,7 +265,7 @@ const CampaignMap=(()=>{
   function garrisons(body){
     return body.garrisons?.length?body.garrisons:body.ground?[{color:body.color,units:body.ground}]:[];
   }
-  const markers=body=>typeof body.active==="boolean"?CampaignAtlas.markers(body):[];
+  const markers=body=>body.fog||typeof body.active==="boolean"?CampaignAtlas.markers(body):[];
   function caption(body){
     const troops=garrisons(body).reduce((n,g)=>n+g.units,0);
     const names=[body.name,...markers(body).map(m=>m.text)];
@@ -377,13 +392,13 @@ const CampaignMap=(()=>{
         ctx.lineTo(p.x+dx*(p.r+4)/d,p.y+dy*(p.r+4)/d);
         ctx.strokeStyle=active?"#ffe19d":"#dfc38994";ctx.lineWidth=.9;ctx.stroke();
       }
-      ctx.fillStyle=hot?"#19150ef5":"#060911cf";
+      ctx.fillStyle=hot?"#19150ef5":p.body.fog?"#0f1a29e8":"#060911cf";
       ctx.fillRect(b.x,b.y,b.w,b.h);
       if(hot){
         ctx.strokeStyle=active?"#dabb7a":"#ad9468";ctx.lineWidth=1;
         ctx.strokeRect(b.x+.5,b.y+.5,b.w-1,b.h-1);
       }
-      ctx.font=font;ctx.fillStyle=hot?"#ffdfa2":"#fff4d9";
+      ctx.font=font;ctx.fillStyle=hot?"#ffdfa2":p.body.fog?"#c0d7e6":"#fff4d9";
       const site=marks.length>0&&marks[0].key===p.body.site;
       const titleX=cx+(site?step:0)-marks.length*step/2;
       ctx.fillText(b.title,titleX,cy);
@@ -429,7 +444,8 @@ const CampaignMap=(()=>{
     let yaw,pitch,magnification,panX,panY,dragged=false,centered;
     let flight,impact;
     function travel(from,to,color){
-      if(matchMedia("(prefers-reduced-motion: reduce)").matches)return;
+      if(matchMedia("(prefers-reduced-motion: reduce)").matches||
+        model?.worlds.some(w=>w.fog&&(w.id===from||w.id===to)))return;
       flight={from,to,color,start:performance.now()};
       redraw();
     }
@@ -443,8 +459,15 @@ const CampaignMap=(()=>{
     }
     reset();
     function update(next){
+      // Clean before both hit testing and layout. A hidden counter must not
+      // change a label's size, priority, tooltip or accessible description.
+      if(next.worlds.some(w=>w.fog)){
+        next={...next,worlds:next.worlds.map(w=>w.fog?{...w,ground:0,garrisons:[],fleets:[],
+          strike:false,relic:false,convoys:0,active:undefined}:w)};
+        if(impact&&next.worlds.some(w=>w.fog&&w.id===impact.id))impact=null;
+      }
       if(!model||model.seed!==next.seed){
-        reset();impact=null;
+        reset();impact=null;flight=null;
       }else{
         const target=next.worlds.find(w=>w.strike&&!model.worlds.some(old=>old.id===w.id&&old.strike));
         if(target&&!matchMedia("(prefers-reduced-motion: reduce)").matches)
@@ -453,6 +476,8 @@ const CampaignMap=(()=>{
       if(model?.selected!==next.selected)centered=null;
       model=next;
       const current=model.worlds.find(b=>b.id===model.selected);
+      const hovered=model.worlds.find(b=>b.id===hover);
+      canvas.title=hovered?caption(hovered):oldTitle;
       canvas.setAttribute("aria-label",(oldLabel||"Star system. Arrow keys rotate.")+
         " Shift and arrows pan, plus and minus zoom, Home resets."+(current?" "+caption(current):""));
       redraw();
@@ -567,6 +592,7 @@ const CampaignMap=(()=>{
         if(x<-r-30||y<-r-30||x>w+r+30||y>h+r+30)continue;
         if(!textures.has(key))textures.set(key,surface(model.seed+index*3547,body.type));
         planet(ctx,buffer,p,textures.get(key),scene,dpr);
+        if(body.fog)fog(ctx,p);
         reticle(ctx,p,body.id===model.selected||model.destinations?.includes(body.id),body.id===hover);
         operations(ctx,p,impact);
       }
@@ -579,7 +605,7 @@ const CampaignMap=(()=>{
       if(flight){
         const a=positions.get(flight.from),b=positions.get(flight.to);
         const time=clamp((performance.now()-flight.start)/940);
-        if(!a||!b||time>=1){flight=null;return;}
+        if(!a||!b||a.body.fog||b.body.fog||time>=1){flight=null;return;}
         const t=time*time*(3-2*time),dx=b.x-a.x,dy=b.y-a.y;
         ctx.save();ctx.translate(a.x+t*dx,a.y+t*dy);ctx.rotate(Math.atan2(dy,dx)+TAU/4);
         ctx.globalAlpha=Math.min(1,(1-time)*5,time*5);
@@ -632,7 +658,10 @@ const CampaignMap=(()=>{
     function highlight(body){
       if(hover===body?.id)return;
       hover=body?.id;
-      canvas.title=body?caption(body):oldTitle;
+      // Pointer events can arrive between a sight update and the next
+      // animation frame. Read current orders, never the old hit target.
+      const current=model?.worlds.find(w=>w.id===hover);
+      canvas.title=current?caption(current):oldTitle;
       canvas.style.cursor=body?"pointer":"grab";redraw();
     }
     function on(name,fn){

@@ -19,7 +19,7 @@ function fixture(t){
   };
   const room="f".repeat(64),snapshot="z".repeat(80);
   async function call(device,op,data={}){
-    const {default:worker}=await import("../rooms/worker.mjs");
+    const {default:worker}=await import(process.env.ROOM_BUNDLE||"../rooms/worker.mjs");
     const request=new Request("https://rooms.test/v1",{method:"POST",
       body:JSON.stringify({room,device:device.repeat(64),op,rev:1,...data})});
     const response=await worker.fetch(request,{DB});
@@ -29,6 +29,71 @@ function fixture(t){
   const write=(device,rev,turn,locked=false)=>call(device,"write",{rev,turn,locked,snapshot});
   return {create,call,db,write,snapshot};
 }
+
+test("Fog locks directly into personal maps and resolves orders only for the acting commander",async t=>{
+  const {call,snapshot,write}=fixture(t);
+  const F=require("../campaign-fog.js"),W=require("../campaign-wire.js"),S=require("../campaign-state.js");
+  const D=require("../campaign-data.js"),B=require("../battle-units.js");
+  global.window={catalogues:{}};
+  require((process.env.PUBLIC_BUILD?"../dist/site/data/":"../data/")+"fifth.js");
+  const db=window.catalogues.fifth,room="f".repeat(64),c=D.preset(db,"fifth");
+  c.fog=true;
+  const s=S.create(c);
+  for(const p of s.players){
+    const cards=new Map(B.build(db,p.roster).map(u=>[u.id,u.key]));
+    for(const u of s.units.filter(u=>u.player===p.id))u.purchase=cards.get(u.source);
+    p.roster.units=p.roster.units.map(u=>({key:u.key,box:"card-"+p.id+"-"+u.key}));
+  }
+  const map=async(res,viewer)=>{
+    assert.equal(res.status,200);
+    assert.deepEqual(Object.keys(res.snapshot),["fog"]);
+    const packet=await W.unwrap(room,"view."+res.rev,res.snapshot.fog);
+    assert.equal(packet.state.viewer,viewer);
+    F.validateView(packet.state);
+    return packet;
+  };
+  const setup={lobby:true,blind:true,deployment:true,seat:0,count:2,turn:0,locked:false,snapshot,
+    plans:[snapshot,snapshot],fog:await W.wrap(room,"initial",s)};
+  assert.equal((await call("a","create",setup)).referee,true);
+  assert.equal((await call("b","claim",{seat:1})).rev,2);
+  const ready=async(device,seat,rev)=>call(device,"muster",{rev,seat,ready:true,payload:snapshot,
+    force:await W.wrap(room,"force."+seat+"."+(rev+1),F.seat(s,seat))});
+  assert.equal((await ready("a",0,2)).rev,3);
+  const blind=(await call("b","read")).snapshot;
+  assert.equal(blind.fog,undefined);
+  assert.deepEqual(blind.entries[0],{hidden:true,chosen:true,ready:true});
+  const lock=await ready("b",1,3);
+  assert(lock.lobby&&lock.fog);
+  await map(lock,"p1");
+  const spectator=await map(await call("c","read"),null);
+  assert.deepEqual(spectator.state.fleets,[]);
+  assert.deepEqual(spectator.state.units,[]);
+  assert.equal((await call("b","launch",{rev:4})).status,403);
+  const launched=await map(await call("a","launch",{rev:4}),"p0");
+  assert(launched.state.fleets.some(f=>f.player==="p1"));
+  assert.equal((await write("a",5,1)).status,403);
+  const move=async(device,rev,to)=>call(device,"order",{rev,order:await W.wrap(room,"order."+rev,{type:"move",fleet:"p0f0",to})});
+  assert.equal((await move("b",5,"w0")).status,403);
+  const gone=await map(await move("a",5,"w0"),"p0");
+  assert(!gone.state.fleets.some(f=>f.player==="p1"));
+  const rival=await map(await call("b","read"),"p1");
+  assert(!rival.state.units.some(u=>u.player==="p0"));
+  assert.deepEqual(rival.state.players[0].roster.units,[]);
+  assert.equal((await move("a",5,"w1")).status,409);
+  const contact=await map(await move("a",6,"w1"),"p0");
+  assert(contact.state.fleets.some(f=>f.player==="p1"));
+  const battle=await map(await call("a","battle",{rev:7,encounter:snapshot}),"p0");
+  assert.equal(battle.encounter,snapshot);
+  assert.equal((await map(await call("b","read"),"p1")).encounter,null);
+  assert.equal((await move("a",8,"w0")).status,403);
+  assert.equal((await call("a","battle",{rev:8,encounter:null})).rev,9);
+  await map(await call("b","release",{rev:9,seat:1}),null);
+  await map(await call("a","order",{rev:10,order:await W.wrap(room,"order.10",{type:"end"})}),"p1");
+  await map(await call("c","claim",{rev:11,seat:1}),"p1");
+  const host=await call("a","read");
+  assert.equal(host.write,false);
+  await map(host,"p0");
+});
 
 test("Lobby isolates lists by seat, requires confirmation, and locks them at host launch",async t=>{
   const {call,snapshot,write}=fixture(t);

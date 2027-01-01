@@ -5,6 +5,7 @@ const assert=require("node:assert/strict");
 const {pathToFileURL}=require("node:url");
 const {resolve}=require("node:path");
 const base=process.env.PAGES_URL;
+const fog=process.argv.includes("--fog");
 const entry=base?new URL("campaign.html",base).href:pathToFileURL(resolve("index.html")).href;
 const endpoint="https://armies-of-heresy-rooms.elegantstoat64.chatgpt.site/v1";
 const act=(p,a)=>p.locator('[data-cp="'+a+'"]:visible').first().click();
@@ -43,6 +44,10 @@ function observe(p){
     if(response.url()!==endpoint||!response.ok())return;
     checks.push(response.json().then(({lobby,seat,snapshot})=>{
       if(!lobby||!snapshot)return null;
+      if(fog&&snapshot.fog){
+        assert.deepEqual(Object.keys(snapshot),["fog"]);
+        return "revealed";
+      }
       const {plans,entries}=snapshot;
       assert(snapshot.blind===true&&typeof snapshot.revealed==="boolean");
       assert(plans.length===2&&entries.length===2);
@@ -210,6 +215,7 @@ async function main(){
     example.codex.notes="PRIVATE-Command journal";
     const hostStore=await rosterStore(host);
     await act(host,"new");
+    if(fog)await host.check("#campaign [name=fog]");
     const title='#campaign [name="name"]';
     const cap=host.locator('#campaign [name="pointsLimit"]');
     assert.equal(Number(await cap.inputValue()),0);
@@ -308,8 +314,21 @@ async function main(){
     await hidden(host,1);
     await foot(host,"ready");
     await host.waitForSelector("[data-cp=launch-room]:enabled");
+    // Deployment areas are disjoint. Neither side should get any part of
+    // the other army's submitted list, even when both brought platoons.
+    const checkFog=async p=>{
+      const s=await state(p),viewer=p===host?"p0":p===guest?"p1":null;
+      assert.equal(s.viewer,viewer);
+      assert(s.fleets.every(f=>f.player===viewer)&&s.units.every(u=>u.player===viewer));
+      for(const player of s.players)if(player.id!==viewer)assert.deepEqual(player.roster.units,[]);
+      assert(!privateData.test(JSON.stringify(s)));
+      if(p===host)assert.equal(s.players[0].roster.name,"Home Guard");
+      if(p===guest)assert.deepEqual(s.players[1].roster.units[1].squadNames,list.units[1].squadNames);
+      await fit(p);
+    };
     for(const p of group){
       await p.waitForSelector(revealed);
+      if(fog){await checkFog(p);continue;}
       await arrived(p,positions);
       await unavailable(p,p===host?locked:watchOnly);
       assert.equal(await p.locator('.cp-lobby-seat[data-hidden="true"]').count(),0);
@@ -325,11 +344,17 @@ async function main(){
     }
     await Promise.all(network.map(check=>check("revealed")));
     await watcher.selectOption("#cp-world","w4");
-    assert.match(await watcher.getAttribute("#cp-chart canvas","aria-label"),/Nightfall/);
+    assert.match(await watcher.getAttribute("#cp-chart canvas","aria-label"),fog?/Fog of war/:/Nightfall/);
     console.log("Exact points limit, over-budget warning, both fleets, Guard squad placements, explicit readiness and reconnect passed.");
     await act(host,"launch-room");
     const review=await host.innerText("#cp-dialog");
-    assert(review.includes(list.name)&&review.includes(points));
+    if(fog){
+      // The public budget equals this guest's exact cost. Only the budget
+      // belongs on the launch screen, never per-army rows or names.
+      assert(!review.includes(list.name)&&review.includes("Fog of war"));
+      assert.equal(await host.locator("#cp-dialog .cp-line").count(),0);
+    }
+    else assert(review.includes(list.name)&&review.includes(points));
     await submit(host);
     await host.waitForSelector("[data-cp=end]");
     for(const p of group){
@@ -337,6 +362,7 @@ async function main(){
       await unavailable(p,["pick-army","launch-room","build-roster","deploy-army","ready","unready"]);
       const s=await state(p);
       assert.equal(s.pointsLimit,limit);
+      if(fog){await checkFog(p);continue;}
       await arrived(p,positions);
       assert.equal(s.players[0].roster.name,"Home Guard");
       const provided=s.players[1].roster;
@@ -348,7 +374,7 @@ async function main(){
       const save=JSON.stringify(s);
       assert(!privateData.test(save)&&![secret,id,device].some(key=>save.includes(key)));
     }
-    console.log("Guest roster confirmed across profiles with platoon names, loadouts and custom item. Private notes stayed local.");
+    console.log(fog?"Separate uploaded rosters stayed private at lock and launch.":"Guest roster confirmed across profiles with platoon names, loadouts and custom item. Private notes stayed local.");
 
     await act(host,"end");await submit(host);
     await guest.waitForSelector("[data-cp=end]");

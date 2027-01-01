@@ -1,0 +1,304 @@
+"use strict";
+const {test}=require("node:test");
+const assert=require("node:assert/strict");
+const F=require("../campaign-fog.js");
+const M=require("../campaign-muster.js");
+const S=require("../campaign-state.js");
+const D=require("../campaign-data.js");
+const B=require("../battle-units.js");
+const L=require("../campaign-logistics.js");
+const H=require("../campaign-support.js");
+const example=require("./codex-examples.cjs");
+global.window={catalogues:{}};
+for(const game of ["fifth","hh","tow"])
+  require((process.env.PUBLIC_BUILD?"../dist/site/data/":"../data/")+game+".js");
+const {fifth}=window.catalogues;
+const save=s=>JSON.parse(JSON.stringify(s));
+const squad=(s,id)=>s.units.find(u=>u.id===id);
+const end={type:"end"};
+const move=to=>({type:"move",fleet:"p0f0",to});
+const space={type:"space",fleet:"p0f0",enemy:"p1f0",tactic:"intercept",counter:"broadside",die:6,other:1};
+function draft(game="fifth",n=2,mode="conquest"){
+  const db=window.catalogues[game],s=D.preset(db,game,null,false);
+  while(s.players.length<n)D.addPlayer(db,s,D.starter(db,game,0));
+  if(mode!=="conquest")D.setMode(s,mode);
+  H.defaults(s);s.fog=true;s.actions=8;
+  return s;
+}
+function tag(s,boxes=true){
+  for(const p of s.players){
+    const keys=new Map(B.build(window.catalogues[s.game],p.roster).map(u=>[u.id,u.key]));
+    for(const u of s.units)if(u.player===p.id)u.purchase=keys.get(u.source);
+    if(boxes)p.roster.units=p.roster.units.map(u=>({key:u.key,box:"card-"+p.id+"-"+u.key}));
+  }
+  return s;
+}
+const start=(c,boxes)=>tag(S.create(c),boxes);
+function view(s,id){
+  const v=save(F.project(s,id));
+  assert.equal(F.validateView(v),true);
+  assert.equal(v.viewer,id);
+  return v;
+}
+function play(s,...orders){
+  for(const a of orders){
+    const original=save(s),next=F.order(s,a);
+    assert.deepEqual(s,original);
+    s=save(next);
+    assert.equal(S.validate(s),true);
+    for(const id of [...s.players.map(p=>p.id),null])view(s,id);
+  }
+  return s;
+}
+function contacts(){
+  const c=draft();
+  c.fleets[0].world="w3";c.fleets[1].world="w4";
+  c.fleets.push({...D.fleet(c.players[0],1),hull:0},
+    {...D.fleet(c.players[1],1),name:"PRIVATE fleet",world:"w5"},
+    {...D.fleet(c.players[1],2),name:"PRIVATE wreck",hull:0});
+  D.place(squad(c,"p0u1"),"w4");
+  D.place(squad(c,"p1u1"),null,"p1f2");
+  D.place(squad(c,"p1u2"),"w3");
+  D.place(squad(c,"p1u3"),null,"p1f1");
+  D.place(squad(c,"p1u4"),null,"p1f1");
+  D.place(squad(c,"p1u7"),"w5");
+  for(const id of ["p0u4","p1u5"])squad(c,id).reserve=true;
+  for(const id of ["p0u6","p1u6"])squad(c,id).remaining=0;
+  c.worlds[1].bearer="p1u4";c.worlds[1].relic="PRIVATE standard";
+  c.players[1].omitted=["PRIVATE omitted"];
+  const s=start(c);
+  s.players[1].rp--;
+  s.convoys.push({unit:"p1u5",world:"w3",fleet:null,cost:1,arrival:2});
+  s.log.push({round:1,player:"p0",text:"PRIVATE initial briefing"});
+  for(const u of s.units)if(u.player==="p1"&&!["p1u0","p1u2"].includes(u.id)){
+    u.name="PRIVATE unit";
+    s.players[1].roster.units.find(e=>e.key===u.purchase).box="PRIVATE purchase";
+  }
+  return s;
+}
+
+test("Imperial Guard sees contacts from ships and ground troops, never from ownership, reserves or disabled fleets",()=>{
+  const s=contacts(),v=view(s,"p0");
+  assert.deepEqual(F.visible(s,"p0"),["w3","w4"]);
+  assert.deepEqual(F.visible(s,null),[]);
+  assert.deepEqual(v.fleets.map(f=>f.id),["p0f0","p1f0","p0f1"]);
+  assert.deepEqual(v.units.filter(u=>u.player==="p1").map(u=>u.id),["p1u0","p1u2"]);
+  assert.deepEqual(v.units.filter(u=>u.player==="p0"),s.units.filter(u=>u.player==="p0"));
+  assert.deepEqual(v.players[1].roster.units.map(u=>u.key),["muster-0","muster-2"]);
+  assert.equal(v.players[1].rp,undefined);
+  assert.equal(v.convoys.length,0);assert.equal(v.relics.length,0);
+  assert.doesNotMatch(JSON.stringify(v),/PRIVATE/);
+  assert.equal(view(s,"p1").convoys.length,1);
+  assert.equal(view(s,"p1").relics[0].unit,"p1u4");
+  const watcher=view(s,null);
+  for(const k of ["fleets","units","convoys","relics","strikes","sight","log"])assert.deepEqual(watcher[k],[]);
+  assert.ok(watcher.players.every(p=>p.roster.name==="Unidentified"&&!p.roster.units.length));
+  assert.deepEqual(watcher.worlds.map(w=>w.owner),s.worlds.map(w=>w.owner));
+  assert.deepEqual(F.project(s,"missing"),watcher);
+  const own=F.project(s,"p0");own.players[0].roster.units[0].box="changed";
+  assert.notEqual(s.players[0].roster.units[0].box,"changed");
+});
+
+test("A projection cannot act as the referee, even if all forces are visible",()=>{
+  const c=draft("fifth",2,"boarding"),s=start(c),v=view(s,"p0");
+  assert.equal(v.units.length,s.units.length);
+  assert.throws(()=>S.validate(v));
+  assert.throws(()=>S.apply(v,end));
+  assert.throws(()=>F.order(v,end));
+  assert.throws(()=>F.seat(v,0));
+  assert.throws(()=>F.assemble(v,[null,null]));
+  assert.throws(()=>F.validateView(s));
+  for(const edit of [
+    x=>x.sight.push("w2"),x=>x.viewer="p1",x=>x.fleets[1].world="w4",
+    x=>x.units.at(-1).remaining=0,x=>x.units.at(-1).purchase="missing",
+    x=>x.players[1].rp=2,x=>x.players[1].roster.units.push({key:"hidden"}),
+    x=>x.intel.supply.push("w5"),x=>x.log.push({round:1,player:"p1",text:"PRIVATE"})
+  ]){
+    const tampered=save(v);edit(tampered);
+    assert.throws(()=>F.validateView(tampered),String(edit));
+  }
+  delete s.fog;
+  assert.deepEqual(F.project(s,"p0"),s);
+  assert.equal(S.validate(s),true);
+});
+
+test("Only visible Guard platoon sections keep their custom names when a contact card opens",()=>{
+  const c=draft();
+  D.muster(fifth,c,c.players[0],example(fifth,"fifth"));
+  const levy=c.units.find(u=>u.name==="Winter Levy");
+  D.place(levy,"w3");
+  const s=start(c,false);
+  const raw=view(s,"p1"),card=raw.players[0].roster.units[0];
+  assert.deepEqual(Object.values(card.squadNames),["Winter Levy"]);
+  assert.doesNotMatch(JSON.stringify(raw),/Frost Command|First Section|The Long Watch/);
+  const opened=save(raw);
+  opened.players[0].roster.units=[s.players[0].roster.units.find(u=>u.key===card.key)];
+  assert.deepEqual(F.contacts(opened),raw);
+  assert.equal(Object.keys(opened.players[0].roster.units[0].squadNames).length,5);
+  assert.equal(B.build(fifth,raw.players[0].roster).find(u=>u.id===levy.source).max,20);
+});
+
+test("Contact appears on movement and disappears completely on departure without leaking the other commander's notes",()=>{
+  const c=draft();c.fleets[1].world="w1";c.fleets[1].name="Enemy vessel";
+  let s=start(c);
+  assert.equal(view(s,"p0").players[1].roster.units.length,0);
+  assert.throws(()=>F.order(s,space));
+  assert.throws(()=>F.order(s,{type:"rename",unit:"p1u0",name:"Forged"}));
+  s=play(s,{type:"note",text:"PRIVATE orders"},{type:"rename",unit:"p0u4",name:"Winter Levy"},move("w1"));
+  assert.equal(view(s,"p0").players[1].roster.units.length,8);
+  assert.match(JSON.stringify(view(s,"p0").log),/PRIVATE/);
+  assert.doesNotMatch(JSON.stringify(view(s,"p1")),/PRIVATE/);
+  assert.equal(s.ap,s.actions-1);
+  s=play(s,move("w0"));
+  assert.doesNotMatch(JSON.stringify(view(s,"p0")),/Enemy vessel|card-p1/);
+  assert.doesNotMatch(JSON.stringify(view(s,"p1")),/Winter Levy|card-p0/);
+  assert.throws(()=>F.order(s,space));
+});
+
+test("Orbital and boarding reports keep scores while concealing retreats, deck evacuations and enemy destinations",()=>{
+  const c=draft("fifth",2,"boarding");
+  c.fleets[1].name="Enemy vessel";
+  const s=start(c);
+  for(const a of [space,...["bridge","engines","hangar"].map(deck=>({type:"board",deck,fleet:"p0f0",enemy:"p1f0",own:5,other:2}))]){
+    const next=play(s,a),report=view(next,"p0").log.at(-1).text;
+    assert.match(report,/Victory/);
+    assert.doesNotMatch(report,/Enemy vessel|Talassar|Morholt|retreats to/);
+    if(a.type==="board"){
+      assert.equal(next.players[0].score,2);
+      assert.equal(next.units[0].battles,1);assert.equal(next.units[0].wins,1);
+      assert.equal(next.units.at(-1).battles,1);assert.ok(!next.units.at(-1).wins);
+    }
+  }
+  const lost=play(s,{...space,die:1,other:6});
+  assert.doesNotMatch(JSON.stringify(view(lost,"p0")),/Enemy vessel/);
+  assert.match(view(lost,"p0").log.at(-1).text,/Defeat/);
+});
+
+test("Ground battle honors wipeouts and wounds and does not identify an unseen rescue ship",()=>{
+  const c=draft();
+  D.place(squad(c,"p0u4"),"w1");D.place(squad(c,"p1u1"),"w1");
+  c.fleets[1].name="PRIVATE rescue";
+  const s=start(c);
+  const action={type:"ground",world:"w1",enemy:"p1",own:4,other:2};
+  const won=play(s,action);
+  assert.equal(squad(won,"p1u1").fleet,"p1f0");
+  assert.doesNotMatch(JSON.stringify(view(won,"p0")),/PRIVATE/);
+  const losses=[{id:"p0u4",remaining:0,damage:null}];
+  const lost=play(s,{...action,losses});
+  assert.equal(squad(lost,"p1u1").wins,1);
+  assert.equal(squad(lost,"p0u4").remaining,0);
+  assert.deepEqual(view(lost,"p0").sight,["w0"]);
+  assert.match(view(lost,"p0").log.at(-1).text,/Defeat/);
+  assert.throws(()=>F.order(s,{...action,losses:[{id:"p0u4",remaining:1,damage:{secret:true}}]}));
+  assert.throws(()=>F.order(lost,action));
+});
+
+test("Hidden blockades, relays, bastions and supply are calculated from the full board",()=>{
+  const c=draft("fifth",3);
+  c.worlds[0].site="forge";c.worlds[1].site="bastion";c.worlds[1].owner="p1";
+  c.worlds[3].site="relay";c.links.push(["w1","w3"]);
+  c.fleets[2].world="w0";c.fleets[2].name="PRIVATE blockade";
+  c.fleets[0].world="w2";c.fleets[1].world="w2";
+  D.place(squad(c,"p0u4"),"w1");D.place(squad(c,"p1u0"),"w1");
+  const s=start(c),v=view(s,"p0");
+  assert.doesNotMatch(JSON.stringify(v),/PRIVATE/);
+  assert.equal(S.supplied(v,"w0","p0"),false);
+  assert.equal(L.active(v,"w0"),false);
+  assert.equal(L.active(v,"w1"),true);
+  assert.equal(L.relay(v,"p1"),1);
+  assert.equal(L.relay(v,"p2"),0);
+  assert.equal(S.income(v,"p0"),S.income(s,"p0"));
+  assert.equal(L.cost(v,squad(v,"p0u4")),L.cost(s,squad(s,"p0u4")));
+  assert.deepEqual(S.space(v,space),S.space(s,space));
+  assert.equal(S.ground(v,"w1","p1").enemyBonus,S.ground(s,"w1","p1").enemyBonus);
+  assert.equal(S.ground(v,"w1","p1").enemyBonus,2);
+});
+
+test("Convoy arrivals, RP balances and personal orders stay with the receiving player when command passes",()=>{
+  const c=draft();squad(c,"p0u4").reserve=true;
+  const s=start(c);
+  const sent=play(s,{type:"dispatch",unit:"p0u4",world:"w0",fleet:null});
+  assert.equal(view(sent,"p0").convoys.length,1);
+  assert.equal(view(sent,"p1").convoys.length,0);
+  const arrived=play(sent,end,end);
+  assert.match(JSON.stringify(view(arrived,"p0").log),/arrived/);
+  assert.doesNotMatch(JSON.stringify(view(arrived,"p1").log),/arrived|Conscripts|dispatched/);
+  assert.deepEqual(view(arrived,null).log,[]);
+});
+
+test("Classic campaigns can enable operations in fog without publishing pre-existing placements",()=>{
+  const c=D.preset(fifth,"fifth",null,false);
+  c.fog=true;
+  const initial=start(c);
+  assert.equal(view(initial,null).operations,undefined);
+  assert.equal(S.supplied(view(initial,"p0"),"w0","p0"),true);
+  const enabled=play(initial,{type:"enable"});
+  assert.equal(view(enabled,"p0").players[0].rp,6);
+  assert.equal(view(enabled,"p1").players[0].rp,undefined);
+  assert.equal(view(enabled,null).relics.length,0);
+});
+
+test("Visible precision strikes and persistent Guard casualties agree with the referee, then disappear outside contact",()=>{
+  const c=draft("fifth",3);
+  c.fleets[0].world="w4";c.worlds[4].owner="p1";c.worlds[4].defence=1;
+  D.place(squad(c,"p0u4"),"w4");D.place(squad(c,"p1u1"),"w4");
+  c.worlds[1].bearer="p0u4";
+  const s=start(c),fired=play(s,{type:"strike",kind:"precision",fleet:"p0f0",enemy:"p1"});
+  assert.equal(view(fired,"p2").strikes.length,0);
+  assert.equal(view(fired,"p2").relics.length,0);
+  const attacker=view(fired,"p0"),defender=view(fired,"p1");
+  assert.equal(attacker.strikes[0].bonus,3);
+  assert.equal(defender.relics[0].unit,"p0u4");
+  assert.equal(S.ground(attacker,"w4","p1").ownBonus,S.ground(fired,"w4","p1").ownBonus);
+  const damage={damage:{0:1},status:[]};
+  const resolved=play(fired,{type:"ground",world:"w4",enemy:"p1",own:5,other:1,
+    losses:[{id:"p0u4",remaining:19,damage}]});
+  assert.deepEqual(squad(view(resolved,"p0"),"p0u4").damage,damage);
+  assert.equal(view(resolved,"p0").strikes.length,0);
+  assert.equal(view(resolved,"p1").relics.length,0);
+  assert.equal(squad(view(resolved,"p1"),"p0u4"),undefined);
+});
+
+test("The referee checks fleet settings, seat ownership, zones, mission, budget, units and assigned relics",()=>{
+  const c=draft("fifth",2,"defence");
+  c.players[0].deployWorlds=["w0"];c.worlds[1].bearer="p0u4";
+  const s=start(c),pick=F.seat(s,0),before=save(s);
+  for(const change of [
+    p=>p.player.id="p1",p=>p.player.home="w2",p=>p.player.deployWorlds=["w5"],p=>p.player.rp++,
+    p=>p.fleets[0].attack++,p=>p.fleets[0].hull--,p=>p.fleets[0].world="w3",p=>p.fleets=[],
+    p=>p.units[0].player="p1",p=>p.units[0].id="p1u0",p=>p.units[0].remaining--,p=>p.units[0].purchase="missing",
+    p=>D.place(p.units[0],"w5"),p=>p.units.forEach(u=>D.place(u,null,"p0f0")),
+    p=>p.relics=[],p=>p.relics[0].unit="p1u1",p=>p.relics[0].name="Forged"
+  ]){
+    const bad=save(pick);change(bad);
+    assert.throws(()=>F.assemble(s,[bad,null],true),String(change));
+  }
+  const guest=F.seat(s,1);
+  guest.units.forEach(u=>D.place(u,"w3"));
+  assert.throws(()=>F.assemble(s,[null,guest]),/Embark/);
+  assert.deepEqual(s,before);
+  s.pointsLimit=1;
+  assert.throws(()=>F.assemble(s,[null,null]),/points/);
+  assert.throws(()=>F.assemble(s,[pick,null],true),/points/);
+  assert.equal(S.validate(F.assemble(s,[null,null],true)),true);
+});
+
+for(const [game,db] of Object.entries(window.catalogues))test(game+" supports four commanders, each mission, changed armies and sealed or local purchases",()=>{
+  for(const mode of ["conquest","defence","boarding"]){
+    const c=draft(game,4,mode);
+    const initial=S.create(c);
+    const picked=M.apply(db,initial,[{roster:example(db,game),ready:true}]);
+    const all=tag(picked);
+    const launched=F.assemble(tag(initial),[F.seat(all,0),null,F.seat(all,2),null]);
+    assert.equal(launched.players[0].roster.name,example(db,game).name);
+    const local=start(c,false);
+    for(const p of c.players){
+      assert.ok(view(launched,p.id).players.find(q=>q.id===p.id).roster.units.every(u=>u.box));
+      assert.ok(view(local,p.id).players.find(q=>q.id===p.id).roster.units.every(u=>u.id));
+    }
+    const last=play({...launched,roundLimit:1},end,end,end,end);
+    assert.ok(last.winner);
+    assert.equal(view(last,null).winner,last.winner);
+    assert.throws(()=>F.order(last,end));
+  }
+});

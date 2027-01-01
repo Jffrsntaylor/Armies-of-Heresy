@@ -69,14 +69,14 @@ const CampaignSupport=(()=>{
     if(!s.operations||p!==s.turn)return 0;
     return s.strikes.find(x=>x.world===id&&x.enemy===enemy)?.bonus||0;
   }
-  function validate(s){
+  function validate(s,view=false){
     if(!s.operations){
       check(s.strikes===undefined&&s.relics===undefined&&s.fleets.every(f=>f.fired===undefined),"Unexpected campaign support data.");
       return;
     }
     check(s.worlds.every(w=>Object.hasOwn(sites,w.site)&&typeof w.site==="string"),"Invalid planetary installation.");
     const origins=new Set(s.worlds.filter(w=>w.site==="shrine").map(w=>"r-"+w.id)),carrying=new Set();
-    check(Array.isArray(s.relics)&&s.relics.length===origins.size,"Check the number of shrine relics.");
+    check(Array.isArray(s.relics)&&(view?s.relics.length<=origins.size:s.relics.length===origins.size),"Check the number of shrine relics.");
     for(const r of s.relics){
       check(r&&origins.delete(r.id)&&named(r.name),"Invalid or duplicate relic.");
       if(r.unit===null)check(world(s,r.world),"A lost relic needs a location.");

@@ -22,32 +22,19 @@ const CampaignLive=(()=>{
     return code;
   }
   function failure(message,kind){return Object.assign(new Error(message),{kind});}
-  async function cryptKey(hex){
-    const key=new Uint8Array(hex.match(/../g).map(pair=>parseInt(pair,16)));
-    return crypto.subtle.importKey("raw",key,"AES-GCM",false,["encrypt","decrypt"]);
-  }
-  const label=(room,rev)=>encoder.encode("Armies • "+room+" • "+rev);
-  function base64(bytes){
-    let out="";
-    for(let i=0;i<bytes.length;i+=8192)out+=String.fromCharCode(...bytes.subarray(i,i+8192));
-    return btoa(out);
-  }
-  async function seal(key,room,rev,data){
-    const plain=encoder.encode(JSON.stringify(data));
-    if(plain.length>524000)throw failure("This campaign is too large for a live room. Export a local copy.","size");
-    const iv=crypto.getRandomValues(new Uint8Array(12));
-    const bytes=new Uint8Array(await crypto.subtle.encrypt({name:"AES-GCM",iv,additionalData:label(room,rev)},key,plain));
-    return base64(iv)+base64(bytes);
-  }
-  async function unseal(key,room,rev,value){
-    try{
-      const bytes=Uint8Array.from(atob(value),c=>c.charCodeAt(0));
-      const plain=await crypto.subtle.decrypt({name:"AES-GCM",iv:bytes.slice(0,12),additionalData:label(room,rev)},key,bytes.slice(12));
-      return JSON.parse(new TextDecoder().decode(plain));
-    }catch{throw failure("Cannot open this room. Check that you copied the whole link.","invalid");}
-  }
+  const {cryptKey,seal,unseal,wrap,unwrap}=CampaignWire;
   const turn=data=>data.state.players.findIndex(p=>p.id===data.state.turn);
   const publicFields=data=>({turn:turn(data),locked:!!data.encounter});
+  function tagPurchases(s){
+    for(const p of s.players){
+      const sources=new Map(BattleUnits.build(db,p.roster).map(card=>[card.id,card.key]));
+      for(const u of s.units.filter(u=>u.player===p.id)){
+        u.purchase=sources.get(u.source);
+        if(!u.purchase)throw Error("A deployed unit is missing its roster entry.");
+      }
+    }
+    return s;
+  }
   function connect(code,hooks){
     if(!valid(code))throw Error("This invitation is incomplete. Ask for the full link.");
     if(!globalThis.crypto?.subtle)throw Error("Open the secure GitHub Pages app to use live rooms.");
@@ -63,6 +50,39 @@ const CampaignLive=(()=>{
       base=template=entries=ready=invalid=chosen=undefined;
       blind=revealed=false;
     }
+    async function refereeBoard(s,seat){
+      const state=tagPurchases(structuredClone(s));
+      // The referee needs model counts and strategic locations. Encrypt the
+      // private loadout of each purchase separately with the invitation key.
+      const k=await key;
+      for(const [i,p] of state.players.entries()){
+        if(seat!==undefined&&i!==seat)continue;
+        p.roster.units=await Promise.all(p.roster.units.map(async unit=>({
+          key:unit.key,box:await seal(k,room,"card."+p.id+"."+unit.key,unit)
+        })));
+      }
+      if(seat!==undefined)return CampaignFog.seat(state,seat);
+      state.log=[];
+      return state;
+    }
+    async function personalMap(next,value){
+      const packet=await unwrap(room,"view."+next.rev,value);
+      const {state}=packet,k=await key;
+      for(const p of state.players){
+        p.roster.units=await Promise.all(p.roster.units.map(item=>unseal(k,room,"card."+p.id+"."+item.key,item.box)));
+      }
+      const encounter=packet.encounter?await unseal(k,room,"battle",packet.encounter):null;
+      const selected=encounter?.world||state.fleets.find(f=>f.player===state.viewer&&f.hull)?.world||
+        state.sight[0]||state.worlds[0].id;
+      const data={format:"campaign/v1",state:CampaignFog.contacts(state),encounter,selected,at:Date.now()};
+      hooks.validate(data,true);
+      clearSetup();
+      if(next.lobby){
+        blind=revealed=true;
+        chosen=ready=next.taken.slice();invalid=ready.map(()=>false);
+      }
+      return data;
+    }
     async function send(op,extra={}){
       const controller=new AbortController(),watch=setTimeout(()=>controller.abort(),10500);
       try{
@@ -70,9 +90,11 @@ const CampaignLive=(()=>{
           signal:controller.signal,body:JSON.stringify({room,device,op,rev:meta?.rev,...extra})});
         const result=await r.json();
         if(r.ok&&(Number.isSafeInteger(result.rev)||op==="close"&&result.closed))return result;
-        if(result.error==="closed")throw failure("The room was closed or expired. Your last local copy is still available.","closed");
+        if(result.error==="closed")throw failure("This room was closed or expired.","closed");
         if(result.error==="waiting")throw failure("Every seated commander must mark their deployment ready.","waiting");
         if(result.error==="upgrade")throw failure("Refresh the app to use deployment in this room.","upgrade");
+        if(result.error==="size")throw failure("This room is too large. Reduce the starting forces.","oversize");
+        if(result.error==="order")throw failure("The order could not be carried out. Check your deployment, supply line and available forces.","order");
         if(result.error==="changed"||result.error==="forbidden")
           throw failure("Another device took that action or seat first. Getting the latest map.","conflict");
         throw Error("Invalid room response");
@@ -83,6 +105,7 @@ const CampaignLive=(()=>{
     // seat's owner can change its encrypted contribution. Decode the initial
     // map and each contribution independently, then rebuild from catalogue IDs.
     async function decode(next,snapshot){
+      if(next.fog&&snapshot?.fog)return personalMap(next,snapshot.fog);
       if(!next.lobby){
         const data=await unseal(await key,room,next.rev,snapshot);
         hooks.validate(data);
@@ -173,8 +196,10 @@ const CampaignLive=(()=>{
         const wasOnline=online;
         if(current&&!force){
           writing=true;queued=null;
-          const snapshot=await seal(await key,room,meta.rev+1,current);
-          const result=await send("write",{snapshot,...publicFields(current)});
+          const result=meta.fog?
+            await send("battle",{encounter:current.encounter?await seal(await key,room,"battle",current.encounter):null}):
+            await send("write",{snapshot:await seal(await key,room,meta.rev+1,current),...publicFields(current)});
+          delete result.snapshot;
           if(stopped)return;
           const changed=diff(meta,result);
           meta=result;online=true;writing=false;
@@ -225,7 +250,10 @@ const CampaignLive=(()=>{
         const snapshot=await seal(await key,room,1,data);
         if(plans&&(plans.some(p=>p.length>250000)||snapshot.length+plans.join("").length>718000))
           throw Error("The starting deployments are too large for this room. Reduce the starting forces.");
-        meta=await send("create",{seat,count:initial.players.length,snapshot,lobby,deployment:lobby,blind:lobby,plans,...publicFields(data)});
+        if(initial.fog&&!lobby)throw Error("Set up a new fog campaign before the first turn.");
+        const fog=initial.fog?await wrap(room,"initial",await refereeBoard(initial)):undefined;
+        meta=await send("create",{seat,count:initial.players.length,snapshot,lobby,deployment:lobby,blind:lobby,plans,fog,...publicFields(data)});
+        if(fog&&!meta.referee)throw Error("This room service does not support fog of war.");
         if(lobby){
           if(!meta.lobby||!meta.blind)throw Error("Private deployment is unavailable. Please try again.");
           data=await decode(meta,{base:snapshot,plans,entries:meta.taken.map(()=>null),deployment:true,blind:true});
@@ -238,6 +266,9 @@ const CampaignLive=(()=>{
       online=true;listen();return data;
     }
     async function manage(op,seat,data){
+      if(op==="order"&&meta.fog){
+        for(let n=0;n<200&&online&&!stopped&&(queued||writing);n++)await new Promise(r=>setTimeout(r,40));
+      }
       if(queued||writing||paused)throw Error("Wait for the current order to finish saving.");
       paused=true;
       const requested=meta.rev,wasLobby=meta.lobby,pendingPick=entries?.[seat];
@@ -251,9 +282,9 @@ const CampaignLive=(()=>{
           if(stopped||meta.lobby!==wasLobby)throw Error("Campaign setup has changed.");
           const extra={seat};
           if(wasLobby&&blind&&revealed&&op!=="launch"&&op!=="close")
-            throw Error("The deployments are already revealed and locked.");
+            throw Error("Deployments are already locked.");
           if(op==="reveal"&&(!meta.owner||!blind||meta.rev!==requested))
-            throw Error("Check the latest seats before revealing deployments.");
+            throw Error("Check the latest seats before locking deployments.");
           if(op==="muster"){
             if(!meta.lobby||meta.seat!==seat||seat<0)throw Error("Claim an army before choosing a list.");
             if(typeof data.ready!=="boolean")throw Error("Check your deployment status.");
@@ -261,13 +292,20 @@ const CampaignLive=(()=>{
             const choices=entries.slice();choices[seat]=data;
             const proposal={...base,state:hooks.muster(base.state,choices)};
             hooks.validate(proposal);
+            if(proposal.state.fog&&data.ready)
+              extra.force=await wrap(room,"force."+seat+"."+(meta.rev+1),await refereeBoard(proposal.state,seat));
             if(encoder.encode(JSON.stringify(proposal)).length>524000)throw Error("This room is too large. Choose a smaller army.");
             extra.payload=await seal(await key,room,"army."+seat+"."+(meta.rev+1),data);
             if(extra.payload.length>250000)throw Error("This army is too large for a live room.");
           }else if(op==="launch"){
-            if(!meta.lobby||!meta.owner||meta.rev!==requested||!revealed)throw Error("Review the revealed deployments before starting.");
-            hooks.validate(data);
-            Object.assign(extra,publicFields(data),{snapshot:await seal(await key,room,meta.rev+1,data)});
+            if(!meta.lobby||!meta.owner||meta.rev!==requested||!revealed)throw Error("Review the locked deployments before starting.");
+            if(!meta.fog){
+              hooks.validate(data);
+              Object.assign(extra,publicFields(data),{snapshot:await seal(await key,room,meta.rev+1,data)});
+            }
+          }else if(op==="order"){
+            if(!meta.fog||meta.lobby||meta.rev!==requested||!meta.write)throw Error("Review the latest map before giving an order.");
+            extra.order=await wrap(room,"order."+meta.rev,data);
           }
           let result;
           try{result=await send(op,extra);}
@@ -298,7 +336,7 @@ const CampaignLive=(()=>{
           return;
         }
       }catch(e){
-        if(e.kind==="closed")markFailure(e);
+        if(e.kind==="closed"||e.kind==="conflict"&&!wasLobby)markFailure(e);
         throw e;
       }finally{paused=false;if(!stopped){if(wasLobby)hooks.access();wake();}}
     }
@@ -309,7 +347,7 @@ const CampaignLive=(()=>{
     }
     return {info,start,publish,manage,stop,wake};
   }
-  return {connect,link,invite:()=>random()+"."+random(),valid,invitation,
+  return {connect,link,tagPurchases,invite:()=>random()+"."+random(),valid,invitation,
     local:code=>read("local."+code.split(".")[0]),
     saved:id=>read("code."+id),
     bind(id,code){remember("code."+id,code);if(code)remember("local."+code.split(".")[0],id);}};

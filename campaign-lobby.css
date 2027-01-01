@@ -24,6 +24,7 @@
 .cl-veil svg{margin-top:2px}
 .cp-lobby p.cl-outside{color:#ffd3aa;background:#80542936;border-color:#e8ac74}
 .cp-lobby-seat .cl-secret{color:#b8c3cf}
+.cp-lobby-seat .cl-contact{color:#a7d8ff}
 .cl-zone{display:flex;flex-wrap:wrap;gap:5px;margin:7px 0 9px}
 .cl-zone button{flex:1 1 auto;min-width:0;max-width:100%}
 #cp-panel .cl-zone .cl-current{background:#57412688;color:#ffedce;border-color:#dcb677}

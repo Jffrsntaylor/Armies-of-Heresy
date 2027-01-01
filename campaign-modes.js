@@ -23,6 +23,7 @@ const CampaignModes=(()=>{
   const find=(rows,id)=>rows.find(row=>row.id===id);
   const title=s=>names[s.mode||"conquest"];
   const hasBoarding=s=>s.mode==="boarding"||s.mode==="defence";
+  const projected=s=>s.fog===true&&Array.isArray(s.sight);
   const role=s=>find(s.players,s.defender);
   const seat=s=>find(s.worlds,s.capital);
   const aboard=(s,f)=>s.units.filter(u=>u.fleet===f.id&&u.remaining);
@@ -75,11 +76,12 @@ const CampaignModes=(()=>{
     }
     function objective(s){
       if(!hasBoarding(s))return "";
-      const defence=s.mode==="defence",captor=defence&&find(s.players,S.captor(s));
+      const defence=s.mode==="defence",unseen=defence&&projected(s)&&!s.sight.includes(s.capital);
+      const captor=defence&&find(s.players,s.winner?(s.winner===s.defender?null:s.winner):unseen?null:S.captor(s));
       const headline=defence?title(s)+" · "+seat(s).name:title(s);
       const body=defence?
         (captor?team(captor)+(s.winner?" secured the capital.":" will win if this holds at round end."):
-          team(role(s))+(s.winner?" held the system.":" must deny the capital through round "+s.roundLimit+"."))+
+          unseen&&!s.winner?"The capital is outside your sight.":team(role(s))+(s.winner?" held the system.":" must deny the capital through round "+s.roundLimit+"."))+
           (s.winner?"":" An invader needs control, troops ashore and no hostile troops or ships here at round end."):
         "Win a raid for 2 VP or repel one for 1 VP. "+target(s);
       return `<section class="cm-objective">${flag(headline,defence?"shield":"ship")}
@@ -102,16 +104,19 @@ const CampaignModes=(()=>{
         [...s.players].sort((a,b)=>b.score-a.score).map(p=>{
           const active=s.fleets.filter(f=>f.player===p.id&&f.hull);
           const access=active.filter(f=>aboard(s,f).length);
+          const limited=projected(s)&&s.viewer!==p.id;
+          const report=limited?(active.length?active.length+(active.length===1?" fleet":" fleets")+" in sight · "+access.length+" carrying troops":"No fleet contacts."):
+            access.length+" of "+active.length+" operational fleets have boarding troops.";
           const marker=defence?(p.id===s.defender?"Defender":"Invader"):p.score+" VP";
           return `<div class="cp-vessel" style="--team:${p.color}">
             <div class="cp-line"><b>${team(p)}</b><strong>${marker}</strong></div>
-            <small>${esc(p.roster.name)} · Home at ${esc(find(s.worlds,p.home).name)}</small>
-            <p>${access.length} of ${active.length} operational fleets have boarding troops.</p>
+            <small>${limited?"":esc(p.roster.name)+" · "}Home at ${esc(find(s.worlds,p.home).name)}</small>
+            <p>${report}</p>
             <div class="cp-row">${active.map(f=>button("go",f.name,"ship",f.world)).join("")}</div></div>`;
         }).join("")+msg("World control provides supply and ground defence. Only the campaign objective decides the winner.");
     }
     function boardingButton(s,f,enemy,available){
-      if(!hasBoarding(s))return "";
+      if(!hasBoarding(s)||projected(s)&&s.viewer!==s.turn)return "";
       const reason=S.error(s,{type:"board",fleet:f.id,enemy:enemy.id,deck:"bridge"});
       return button("board","Board "+enemy.name,"ship",f.id+":"+enemy.id,"cp-wide cm-board",reason||!available)+
         (reason&&available?`<small class="cm-reason">${esc(reason)}</small>`:"");
@@ -225,9 +230,11 @@ const CampaignModes=(()=>{
       form.oninput=()=>{
         const order=action(Object.fromEntries(new FormData(form)));
         const reason=S.error(s,order);
-        // Use the engine’s deterministic result, including crew losses, ties
-        // and disabled ships. No AP are spent before confirmation.
-        $("#cm-preview").textContent=reason||S.apply(s,order).log.at(-1).text;
+        // The referee resolves hidden retreats. Never simulate an order on
+        // the partial board or guess a destination from missing enemies.
+        $("#cm-preview").textContent=reason||(projected(s)?
+          attacker.name+" "+order.own+" VP · "+defender.name+" "+order.other+" VP. A wiped boarding party loses regardless of score.":
+          S.apply(s,order).log.at(-1).text);
       };
       form.oninput();
     }

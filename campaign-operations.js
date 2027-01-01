@@ -8,6 +8,9 @@ const CampaignOperations=(()=>{
   const ship=(s,id)=>s.fleets.find(f=>f.id===id);
   const world=(s,id)=>s.worlds.find(w=>w.id===id);
   const player=(s,id)=>s.players.find(p=>p.id===id);
+  const projected=s=>s.fog===true&&Array.isArray(s.sight);
+  const commander=s=>player(s,projected(s)?s.viewer:s.turn);
+  const hidden=(s,id)=>projected(s)&&!s.sight.includes(id);
   const site=w=>H.sites[w.site||"none"];
   const here=(s,u)=>u?.world||ship(s,u?.fleet)?.world;
   const card=(symbol,title,tag,content="")=>`<section class="op-card op-${symbol}"><div class="op-row">
@@ -36,6 +39,7 @@ const CampaignOperations=(()=>{
           msg("A bearer takes the relic into ground and boarding battles. If the unit is wiped out, either side can recover it."):"");
     }
     function mapMeta(s,w){
+      if(hidden(s,w.id))return {fog:true};
       if(!s.operations)return {site:undefined};
       return {site:w.site,active:L.active(s,w.id),convoys:s.convoys?.filter(c=>c.world===w.id).length||0,
         relic:s.relics?H.relics(s).some(r=>r.world===w.id):w.site==="shrine"&&!w.bearer||
@@ -43,17 +47,22 @@ const CampaignOperations=(()=>{
         strike:s.strikes?.some(x=>x.world===w.id)||false};
     }
     function header(s,editable){
+      const p=commander(s);
+      if(!p)return "";
       if(!s.operations)return editable?button("extend","Enable campaign operations","plus","","cp-wide"):"";
-      const p=player(s,s.turn),n=s.convoys.filter(c=>unit(s,c.unit).player===p.id).length;
+      const n=s.convoys.filter(c=>unit(s,c.unit).player===p.id).length;
       return `<button type="button" class="op-pool" data-cp="logistics">${A.icon("convoy")}
         <span><b>${p.rp} RP</b><small>+${L.income(s,p.id)} per turn</small></span>
-        <span>Reinforcements${n?" · "+n:""}</span>${icon("next")}</button>`;
+        <span>${projected(s)?"Your reinforcements":"Reinforcements"}${n?" · "+n:""}</span>${icon("next")}</button>`;
     }
     function sector(s,w,editable){
       if(!s.operations)return "";
+      if(hidden(s,w.id)&&(!s.viewer||w.owner!==s.viewer)){
+        return !w.site||w.site==="none"?"":card(w.site,site(w).name,"Unobserved",msg(site(w).description));
+      }
       const siteEnabled=L.active(s,w.id),hasFleet=s.fleets.some(f=>f.world===w.id&&f.hull&&f.player===s.turn);
       let html=w.site==="none"?"":card(w.site,site(w).name,siteEnabled?"Active":w.owner?"Cut off":"Unclaimed",
-        msg(w.site==="shrine"&&!s.relics.some(r=>r.id==="r-"+w.id&&!r.unit&&r.world===w.id)?"The relic has left this shrine. Find it in Standings.":site(w).description));
+        msg(w.site==="shrine"&&!projected(s)&&!s.relics.some(r=>r.id==="r-"+w.id&&!r.unit&&r.world===w.id)?"The relic has left this shrine. Find it in Standings.":site(w).description));
       for(const r of H.relics(s).filter(r=>r.world===w.id)){
         const u=unit(s,r.unit),mine=u?.player===s.turn;
         html+=card("relic",r.name,u?"Carried":"Unclaimed",
@@ -75,6 +84,7 @@ const CampaignOperations=(()=>{
       const relic=s.relics.find(r=>r.unit===u.id),c=s.convoys.find(c=>c.unit===u.id);
       if(relic)return card("relic",relic.name,"Bearer",msg("+1 Leadership on morale checks for their side when this unit fights.")+
         (editable?button("relic-order","Change bearer","shield",relic.id,"cp-wide"):""));
+      if(projected(s)&&u.player!==s.viewer)return "";
       if(c)return card("convoy","In transit",c.cost+" RP",msg(status(s,c))+
         (editable?button("cancel-convoy","Recall convoy","back",u.id,"cp-wide"):""));
       if(!u.remaining)return card("convoy",u.reserve?"In reserve":"Wiped out",L.cost(s,u)+" RP",
@@ -83,7 +93,9 @@ const CampaignOperations=(()=>{
       return "";
     }
     function logistics(s,editable){
-      const p=player(s,s.turn),troops=s.units.filter(u=>u.player===s.turn);
+      const p=commander(s);
+      if(!p)return;
+      const troops=s.units.filter(u=>u.player===p.id);
       const inbound=s.convoys.filter(c=>unit(s,c.unit).player===p.id);
       const pool=troops.filter(u=>!u.remaining&&!inbound.some(c=>c.unit===u.id));
       const injured=troops.filter(u=>u.remaining&&(u.damage||u.remaining<u.max));
@@ -171,6 +183,7 @@ const CampaignOperations=(()=>{
       });
     }
     function handle(s,action,key,selected,editable){
+      if(projected(s)&&s.viewer!==s.turn)editable=false;
       if(action==="logistics"){logistics(s,editable);return true;}
       if(!["extend","relic-order","cancel-convoy","fire-mission","send-unit"].includes(action))return false;
       if(!editable)throw Error("Wait for your turn and finish the current engagement first.");

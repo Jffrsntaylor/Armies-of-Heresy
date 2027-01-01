@@ -33,11 +33,13 @@ const CampaignState=(()=>{
     return owners.size>1?"contested":owners.values().next().value??null;
   }
   function supplied(s,id,p){
+    if(s.intel)return s.viewer===p&&s.intel.supply.includes(id);
     if(s.operations)return L.secure(s,id,p);
     const start=player(s,p)?.home;
     return !!start&&reachable(s,start,w=>world(s,w).owner===p&&!blocked(s,w,p)).has(id);
   }
   function income(s,p){
+    if(s.intel)return s.viewer===p?s.intel.income:0;
     if(s.mode==="defence"||s.mode==="boarding")return 0;
     // Trade requires control, but remote holdings can score without a supply
     // line. They still need that line to replenish troops or repair ships.
@@ -100,8 +102,11 @@ const CampaignState=(()=>{
   // Roster choices, wound limits and catalogue IDs are checked by the caller
   // against the local catalogue. Check the strategic board and its references
   // here before accepting an imported archive.
-  function validate(s){
+  function validate(s,view=false){
     check(record(s)&&string(s.name)&&["fifth","hh","tow"].includes(s.game),"Unknown campaign or game.");
+    check(s.fog===undefined||typeof s.fog==="boolean","Invalid fog of war setting.");
+    check(view?s.fog===true&&s.viewer!==undefined:s.viewer===undefined&&s.sight===undefined&&s.intel===undefined,
+      "A limited view cannot replace the campaign.");
     check(between(s.seed,-2147483648,4294967295)&&["red","gold","blue","white"].includes(s.star),
       "Choose a star and a valid system seed.");
     check(between(s.actions,1,20)&&between(s.bonus,0,10)&&between(s.roundLimit,1,100)&&
@@ -127,8 +132,8 @@ const CampaignState=(()=>{
       check(!s.players.some(p=>p.id!==s.defender&&p.home===s.capital),
         "Choose a capital outside the invading players’ home worlds.");
     }
-    ids(s.fleets,players.size,8*players.size,"fleets");
-    ids(s.units,players.size,3000*players.size,"units");
+    ids(s.fleets,view?0:players.size,8*players.size,"fleets");
+    ids(s.units,view?0:players.size,3000*players.size,"units");
     check(between(s.round,1,s.roundLimit)&&players.has(s.turn)&&between(s.ap,0,s.actions)&&
       (s.winner===null||s.winner==="draw"||players.has(s.winner)),"Invalid campaign turn.");
     for(const p of s.players){
@@ -136,9 +141,10 @@ const CampaignState=(()=>{
         "Check the colour, home and score for "+p.name+".");
       const zoneError=zoneProblem(s,p,false);
       check(!zoneError,p.name+" · "+zoneError);
-      check(between(s.fleets.filter(f=>f.player===p.id).length,1,8),"Choose 1 to 8 fleets for "+p.name+".");
+      const minimum=view&&s.viewer!==p.id?0:1;
+      check(between(s.fleets.filter(f=>f.player===p.id).length,minimum,8),"Choose 1 to 8 fleets for "+p.name+".");
       const troops=s.units.filter(u=>u.player===p.id);
-      check(between(troops.length,1,3000),"Assign at least one unit and at most 3,000 to "+p.name+".");
+      check(between(troops.length,minimum,3000),"Assign at least one unit and at most 3,000 to "+p.name+".");
       check(new Set(troops.map(u=>u.source)).size===troops.length,"Repeated unit in "+p.name+".");
     }
     for(const w of s.worlds){
@@ -175,12 +181,12 @@ const CampaignState=(()=>{
       between(e.round,1,s.round)&&string(e.text,4096)),"Invalid campaign history.");
     if(s.operations){
       check(record(s.operations),"Invalid campaign operations.");
-      L.validate(s);
+      L.validate(s,view);
     }else{
       check(s.operations===undefined&&s.convoys===undefined&&s.players.every(p=>p.rp===undefined)&&
         s.units.every(u=>u.reserve===undefined),"Unexpected resources in a classic campaign.");
     }
-    H.validate(s);
+    H.validate(s,view);
     return true;
   }
 
@@ -505,6 +511,7 @@ const CampaignState=(()=>{
     catch(e){return e.message;}
   }
   function apply(s,a){
+    check(s.viewer===undefined&&s.sight===undefined&&s.intel===undefined,"Orders require the full campaign.");
     const next=structuredClone(s);
     const perform=order(next,a,false);
     if(a.type!=="end"&&a.type!=="enable")next.ap--;

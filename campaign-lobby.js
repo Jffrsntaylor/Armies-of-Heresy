@@ -33,6 +33,9 @@ const CampaignLobby=(()=>{
       return {roster,cards,factions,points,units:cards.length};
     }
     function instruction(s,a){
+      if(s.fog&&revealed(a))return "Orders are locked. "+(s.viewer?
+        "You see enemy forces only where you have troops on the surface or a fleet in orbit.":"Spectators can see planets and control, but no forces.")+
+        (a.owner?" Begin the campaign when ready.":"");
       if(revealed(a))return a.owner?"All armies and deployments are locked. Review each command, then begin the campaign.":
         "All armies and deployments are locked. Review each command while the host prepares to begin.";
       if(!a.online)return "Reconnecting to the room. You can choose an army when the connection returns.";
@@ -45,13 +48,16 @@ const CampaignLobby=(()=>{
       }
       if(concealed(a)){
         const open=a.taken.some(t=>!t);
+        if(s.fog&&a.seat<0)return open?"Claim a seat to command an army. Spectators see only the map and public scores.":
+          "All seats are taken. Spectators see only the map and public scores.";
         if(a.seat<0)return open?"Claim a seat to choose your army or stay to watch the reveal.":"All seats are taken. You can watch the reveal here.";
-        if(a.taken.some((taken,i)=>taken&&!ready(a,i)))return "Waiting for the other players. Select Unready to change your orders before the reveal.";
+        if(a.taken.some((taken,i)=>taken&&!ready(a,i)))return "Waiting for the other players. Select Unready to change your orders before they lock.";
         if(open&&a.owner&&a.taken.some((t,i)=>!t&&excess(s,M.points(s,i))))
           return "An open army exceeds the limit. Ask a friend to claim that seat and choose a smaller army.";
-        if(open)return a.owner?"Wait for friends, or select Cover open seats to command the remaining armies and reveal all deployments.":
+        if(open)return a.owner?(s.fog?"Wait for friends, or cover open seats to lock all orders. Fog of war stays active.":
+          "Wait for friends, or select Cover open seats to command the remaining armies and reveal all deployments."):
           "Waiting for the remaining seats to be claimed or covered by the host.";
-        return "Everyone is ready. Revealing deployments…";
+        return s.fog?"Everyone is ready. Checking for contacts…":"Everyone is ready. Revealing deployments…";
       }
       if(a.owner){
         if(a.invalid?.some(Boolean))return "A player needs to choose another army. You can also free their seat.";
@@ -64,8 +70,7 @@ const CampaignLobby=(()=>{
         "Claim a seat to choose your army, or stay here to watch. Claiming a seat keeps your lists private.";
       return "Your army is ready. Select Unready to change your list or deployment before the host starts.";
     }
-    function manifest(s,i,units){
-      const fleets=s.fleets.filter(f=>f.player===s.players[i].id);
+    function manifest(s,fleets,units,contact){
       const reserves=units.filter(u=>u.reserve);
       const active=units.filter(u=>!u.reserve);
       const list=group=>`<ul>${group.map(u=>`<li data-unit="${esc(u.id)}"><span>${esc(u.name)}</span><b>${fmt(u.points)} pts</b></li>`).join("")}</ul>`;
@@ -83,23 +88,30 @@ const CampaignLobby=(()=>{
           ${vessels}</section>`;
       }).filter(Boolean);
       return `<details class="cl-manifest">
-        <summary>Deployment · ${occupied.length} ${occupied.length===1?"planet":"planets"}${icon("plus")}</summary>
+        <summary>${contact?'Contacts':'Deployment'} · ${occupied.length} ${occupied.length===1?"planet":"planets"}${icon("plus")}</summary>
         ${occupied.join("")}
         ${reserves.length?'<section class="cl-reserves"><h4>'+icon("shield")+' Reserves</h4>'+list(reserves)+'</section>':""}
       </details>`;
     }
     function seat(s,a,i){
       const p=s.players[i],mine=i===a.seat,host=i===a.host||mine&&a.owner;
-      const hidden=concealed(a)&&!mine,final=revealed(a);
+      const final=revealed(a),partial=final&&s.fog===true&&p.id!==s.viewer;
+      // A contact report never reads a partial roster as a whole army.
+      const visible=id=>!!s.viewer&&s.sight?.includes(id);
+      const fleets=final?s.fleets.filter(f=>f.player===p.id&&(!partial||f.hull&&visible(f.world))):[];
+      const contacts=partial?s.units.filter(u=>u.player===p.id&&u.remaining&&!u.reserve&&
+        (u.fleet?fleets.some(f=>f.id===u.fleet):visible(u.world))):[];
+      const contact=partial&&!!(contacts.length||fleets.length);
+      const hidden=concealed(a)&&!mine||partial&&!contact;
       const taken=!!a.taken[i],confirmed=ready(a,i),invalid=!hidden&&!!a.invalid?.[i];
       // Masked plans are deliberately synthetic. Don't infer counts, costs
       // or warnings from them, even for the host and open seats.
-      const details=hidden?null:armyAt(s,i);
-      const over=!hidden&&!!excess(s,details.points);
+      const details=hidden||partial?null:armyAt(s,i);
+      const over=!!details&&!!excess(s,details.points);
       const status=final&&!taken?"Host command":invalid?"Needs a list":over?"Over limit":confirmed?"Ready":!taken?"Open":chosen(a,i)?"Deploying":"Choosing";
       const symbol=invalid||over?"warning":confirmed?"check":taken?"scroll":"flag";
       const who=[mine?"You":"",host?"Host":""].filter(Boolean).join(" · ");
-      const subtitle=hidden?"":[...new Set([details.roster.name,details.factions])].filter(x=>x&&x!==p.name).join(" · ");
+      const subtitle=!details?"":[...new Set([details.roster.name,details.factions])].filter(x=>x&&x!==p.name).join(" · ");
       // By default the builder copies the list name into the commander
       // field. Show only independently named commanders before the reveal.
       const original=a.original?.players[i];
@@ -114,14 +126,15 @@ const CampaignLobby=(()=>{
       if(!final&&!host&&taken&&(a.owner||mine))actions.push(button("release",mine?"Leave seat":"Free seat","",i,"cl-release",busy));
       return `<section class="cp-lobby-seat${mine?" cl-mine":""}" style="--team:${p.color}"
           data-seat="${i}" data-ready="${confirmed}" data-taken="${taken}" data-invalid="${invalid}"
-          data-chosen="${chosen(a,i)}" data-hidden="${hidden}"${hidden?"":` data-over="${over}"`}>
+          data-chosen="${chosen(a,i)}" data-hidden="${hidden}" data-contact="${contact}"${!details?"":` data-over="${over}"`}>
         <div class="cl-meta"><span>Seat ${i+1}${who?" · "+who:""}</span>
           <span class="cl-status">${icon(symbol)}${status}</span></div>
-        <h3>${team(hidden?{name:publicName,color:p.color}:p)}</h3>
+        <h3>${team(hidden&&!final?{name:publicName,color:p.color}:p)}</h3>
         ${subtitle?"<small>"+esc(subtitle)+"</small>":""}
-        ${hidden?'<small class="cl-secret">Army and deployment hidden</small>':
+        ${hidden?'<small class="cl-secret">'+(partial?"Fog of war · No contact":"Army and deployment hidden")+'</small>':
+          contact?'<small class="cl-contact">'+icon("eye")+' In sight · '+fleets.length+(fleets.length===1?" fleet":" fleets")+' · '+unitsLabel(contacts.length)+'</small>':
           `<div class="cl-count"><b>${fmt(details.points)} pts</b> · ${unitsLabel(details.units)}${over?" · "+budget(s,details.points):""}</div>`}
-        ${final?manifest(s,i,details.cards):""}
+        ${final&&!hidden?manifest(s,fleets,partial?contacts:details.cards,contact):""}
         ${actionBar(...actions)}
       </section>`;
     }
@@ -130,12 +143,14 @@ const CampaignLobby=(()=>{
       // Put the player's command, or an open seat, within reach on phones.
       const priority=i=>i===info.seat?0:watching&&!info.taken[i]?1:2;
       const seats=s.players.map((_,i)=>i).sort((a,b)=>priority(a)-priority(b));
-      return `<section class="cp-lobby" data-revealed="${revealed(info)}" aria-labelledby="cl-title">
-        <div class="cl-title"><h2 id="cl-title">${revealed(info)?"Orders revealed":"Campaign lobby"}</h2>
+      return `<section class="cp-lobby" data-fog="${!!s.fog}" data-revealed="${revealed(info)}" aria-labelledby="cl-title">
+        <div class="cl-title"><h2 id="cl-title">${revealed(info)?(s.fog?"Fog of war":"Orders revealed"):"Campaign lobby"}</h2>
           <span>${icon(info.owner?"crown":watching?"eye":"shield")}${info.owner?"Host":watching?"Watching":"Player"}</span>
         </div>
         <div class="cl-limit">${icon("shield")}${limit(s)}</div>
-        ${concealed(info)?'<div class="cl-veil">'+icon("shield")+'<span>Positions and list changes stay private until everyone is ready. The reveal locks all orders.</span></div>':""}
+        ${concealed(info)?'<div class="cl-veil">'+icon("shield")+'<span>'+(s.fog?
+          "Fog of war · Orders lock when everyone is ready. Only planets with your troops or fleets reveal enemy forces.":
+          "Positions and list changes stay private until everyone is ready. The reveal locks all orders.")+'</span></div>':""}
         <p class="cl-guidance" role="status">${esc(instruction(s,info))}</p>
         ${seats.map(i=>seat(s,info,i)).join("")}
         ${actionBar(watching||ready(info,info.seat)||revealed(info)?"":build(locked(info)),button("share-room",revealed(info)?"Invite spectators":"Invite friends","share"))}
@@ -177,7 +192,8 @@ const CampaignLobby=(()=>{
             ${build(false)}
           </div>
           ${msg(saved.length?"Choose a roster saved in this browser for this edition or open an .army.json file.":"No saved rosters for this edition in this browser. Build one or open an .army.json file.")}
-          <p class="cl-privacy">${icon("eye")}<span>${concealed(info)?"At the reveal, everyone":"The room"} sees your confirmed list, squad names and custom items. Other lists, codex notes and books stay private.</span></p>
+          <p class="cl-privacy">${icon("eye")}<span>${s.fog?"Players see units in contact, including squad names and custom items.":
+            (concealed(info)?"At the reveal, everyone":"The room")+" sees your confirmed list, squad names and custom items."} Other lists, codex notes and books stay private.</span></p>
           <section id="cp-army-preview" aria-live="polite" aria-label="Selected army"></section>
         </section>`,"Confirm army",async()=>{
           if(!candidate||busy||!present())return;
@@ -301,7 +317,8 @@ const CampaignLobby=(()=>{
               <span>${here?(isFleet?"In orbit":"Landed"):esc(w.name)}</span></button>`:""}</div>
         </div>`;
       }
-      const status=!a.online?"Reconnecting…":a.sending?"Saving…":concealed(a)?
+      const status=!a.online?"Reconnecting…":a.sending?"Saving…":s.fog?
+        "Fog of war · Orders lock when everyone is ready. Only forces in contact are revealed.":concealed(a)?
         "Orders save privately. When everyone is ready, all deployments are revealed and locked.":"Changes sync automatically.";
       const zoneButtons=zone.map(x=>button("zone-focus",x.name,x.id===selected?"aim":"",x.id,x.id===selected?"cl-current":"")).join("");
       return `<section class="cp-lobby cp-deployment" data-selected="${esc(selected)}" data-allowed="${legal}">

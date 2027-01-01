@@ -1,4 +1,5 @@
 /* Campaign selection and return to a shared table */
+#campaign.cp-pass{visibility:hidden}
 #cp-home{flex:1;min-height:0;overflow:auto;background:var(--grain),radial-gradient(ellipse at 50% 5%,#243244,#090e15 78%);background-blend-mode:soft-light}
 .ch-bar,.ch-bar>span,.ch-hero small,.ch-grid h2,.ch-save{display:flex;align-items:center;gap:10px}
 .ch-bar{justify-content:space-between}

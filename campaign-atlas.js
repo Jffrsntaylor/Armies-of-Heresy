@@ -4,6 +4,7 @@
 // a 24-unit square so the canvas and inline SVG can share them at any scale.
 const CampaignAtlas=(()=>{
   const symbols={
+    fog:"M2 3l20 18M8 6a10 10 0 0 1 4-1q6 0 11 7a20 20 0 0 1-4 4M5 8a19 19 0 0 0-4 4q5 7 11 7a11 11 0 0 0 4-1M9 10a4 4 0 0 0 5 5",
     depot:"M3 7l9-5 9 5v10l-9 5-9-5ZM3 7l9 5 9-5m-9 5v10M8 4l9 5v4",
     forge:"M2 7h20l-2 5h-4l-2 3 4 4v2H6v-2l4-4-2-3H6ZM11 2v2m5-1 1-1m-11 1-1-1",
     bastion:"M3 3h4v4h3V3h4v4h3V3h4v7l-2 2v9h-5v-5a2 2 0 0 0-4 0v5H5v-9l-2-2ZM5 11h14",
@@ -33,6 +34,7 @@ const CampaignAtlas=(()=>{
   // The label and its accessible equivalent use the same state. A draft
   // world's optional relic name is not a marker until a relic is present.
   function markers(w){
+    if(w.fog)return [{key:"fog",color:"#acd9fa",text:"Fog of war · Forces hidden"}];
     const marks=[];
     if(typeof w.active!=="boolean")return marks;
     if(w.site&&w.site!=="none"){
@@ -50,6 +52,7 @@ const CampaignAtlas=(()=>{
   function ledger(s){
     if(!s.operations)return "";
     const L=CampaignLogistics,H=CampaignSupport;
+    const projected=s.fog===true&&Array.isArray(s.sight);
     const escape=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     const index=items=>new Map(items.map(item=>[item.id,item]));
     const worlds=index(s.worlds),units=index(s.units),fleets=index(s.fleets),players=index(s.players);
@@ -64,10 +67,10 @@ const CampaignAtlas=(()=>{
         <span class="ca-meta">${info}</span>${detail?"<small>"+escape(detail)+"</small>":""}</span>
         <span aria-hidden="true" class="ca-next">›</span></button>`;
     }
-    const income=s.players.map(p=>`<tr${p.id===s.turn?' class="ca-current"':""}>
+    const income=s.players.filter(p=>!projected||p.id===s.viewer).map(p=>`<tr${p.id===s.turn?' class="ca-current"':""}>
       <th scope="row">${team(p)}</th><td>${p.rp}</td>${s.winner?"":"<td>+"+L.income(s,p.id)+"</td>"}</tr>`).join("");
-    let html=`<section class="cp-ledger" aria-label="Campaign operations">
-      <h3 class="cp-kicker">${icon("depot")}Reinforcement points</h3>
+    let html='<section class="cp-ledger" aria-label="Campaign operations">';
+    if(income)html+=`<h3 class="cp-kicker">${icon("depot")}${projected?"Your reinforcement points":"Reinforcement points"}</h3>
       <table aria-label="Reinforcement points by commander"><thead><tr>
       <th scope="col">Commander</th><th scope="col">RP</th>${s.winner?"":'<th scope="col">Next turn</th>'}
       </tr></thead><tbody>${income}</tbody></table>`;
@@ -82,8 +85,10 @@ const CampaignAtlas=(()=>{
       }
     }
     const convoys=[...s.convoys].sort((a,b)=>a.arrival-b.arrival);
-    html+=heading("convoy","Inbound convoys",convoys.length);
-    if(!convoys.length)html+=empty("No reinforcements in transit.");
+    if(!projected||s.viewer){
+      html+=heading("convoy",projected?"Your convoys":"Inbound convoys",convoys.length);
+      if(!convoys.length)html+=empty("No reinforcements in transit.");
+    }
     for(const c of convoys){
       const u=units.get(c.unit),p=players.get(u.player);
       const blocked=L.blocker(s,c,p.id);
@@ -96,7 +101,7 @@ const CampaignAtlas=(()=>{
     }
     const relics=H.relics(s);
     if(relics.length){
-      html+=heading("relic","Holy relics",relics.length);
+      html+=heading("relic",projected?"Known relics":"Holy relics",relics.length);
       for(const r of relics){
         const u=units.get(r.unit),planet=worlds.get(r.world).name;
         const at=planet+(u?.fleet?" · Aboard "+fleets.get(u.fleet).name:" · Surface");
@@ -105,11 +110,16 @@ const CampaignAtlas=(()=>{
       }
     }
     const sites=s.worlds.filter(w=>w.site&&w.site!=="none");
-    const active=new Set(sites.filter(w=>L.active(s,w.id)).map(w=>w.id));
-    html+=heading("bastion","Installations",active.size+" / "+sites.length+" active");
+    const observed=w=>!projected||s.viewer&&w.owner===s.viewer||s.sight.includes(w.id);
+    const active=new Set(sites.filter(w=>observed(w)&&L.active(s,w.id)).map(w=>w.id));
+    html+=heading("bastion","Installations",projected?sites.length:active.size+" / "+sites.length+" active");
     if(!sites.length)html+=empty("This system has no installations.");
     for(const w of sites){
       const site=H.sites[w.site],operating=active.has(w.id);
+      if(!observed(w)){
+        html+=entry(w.id,w.site,"idle",w.name,"Unobserved",escape(site.name)+" · "+team(players.get(w.owner)),site.description);
+        continue;
+      }
       const relic=w.site==="shrine"&&relics.find(r=>r.id==="r-"+w.id);
       const detail=relic?.unit?relic.name+" is with "+units.get(relic.unit).name+" at "+worlds.get(relic.world).name+".":
         relic&&relic.world!==w.id?relic.name+" is now at "+worlds.get(relic.world).name+".":site.description;
