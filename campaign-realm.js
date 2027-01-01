@@ -574,17 +574,18 @@ const CampaignRealm=(()=>{
   }
 
 
-  function mount(el,onSelect){
+  function mount(el,onSelect,orders){
     const c=el.getContext("2d",{alpha:false});
     if(!c){
       const skip=()=>{};
-      return {update:skip,zoom:skip,reset:skip,focus:skip,destroy:skip,travel:skip};
+      return {update:skip,zoom:skip,reset:skip,focus:skip,destroy:skip,travel:skip,preview:skip,target:()=>null};
     }
     const old={style:el.style.cssText,label:el.getAttribute("aria-label"),tab:el.getAttribute("tabindex"),title:el.title};
     el.style.touchAction="none";el.style.cursor="grab";el.tabIndex=0;
     const events=new AbortController(),pointers=new Map();
     let model,cache,geometry,points=[],w=0,h=0,panX=0,panY=0,mag=1,raf=0,hover,journey,drag,locate;
     let pieces=[],hoverPiece;
+    const command=CampaignPieces.commands(el,orders,hit,refresh,events.signal,true);
     const world=id=>model?.worlds.find(w=>w.id===id);
     function refresh(){
       if(!raf&&model&&!events.signal.aborted&&el.isConnected)raf=requestAnimationFrame(draw);
@@ -594,6 +595,7 @@ const CampaignRealm=(()=>{
       panX=clamp(panX,-dx,dx);panY=clamp(panY,-dy,dy);
     }
     function pan(dx,dy){
+      command.cancel();
       locate=null;panX+=dx;panY+=dy;bound();refresh();
     }
     function zoom(factor,anchor){
@@ -603,6 +605,7 @@ const CampaignRealm=(()=>{
       pan((panX+w/2-(anchor?.x??w/2))*(ratio-1),(panY+h/2-(anchor?.y??h/2))*(ratio-1));
     }
     function reset(){
+      command.cancel();
       locate=null;panX=panY=0;mag=1;refresh();
     }
     function center(){
@@ -611,6 +614,7 @@ const CampaignRealm=(()=>{
       panX=(.5-p.u)*w*mag;panY=(.5-p.v)*h*mag;bound();
     }
     function focus(id){
+      command.cancel();
       if(!world(id))return;
       mag=Math.max(mag,1.85);locate=id;center();refresh();
     }
@@ -620,6 +624,7 @@ const CampaignRealm=(()=>{
       journey={from,to,color,start:performance.now()};refresh();
     }
     function update(data){
+      command.clear();
       if(!model||data.seed!==model.seed){reset();journey=null;}
       if(model?.selected!==data.selected)locate=null;
       pieces=[];hoverPiece=null;
@@ -648,6 +653,7 @@ const CampaignRealm=(()=>{
       raf=0;
       const rect=el.getBoundingClientRect();
       if(rect.width<2||rect.height<2)return;
+      if(command.repaint(rect.width,rect.height))return;
       if(w&&h){panX*=rect.width/w;panY*=rect.height/h;}
       w=rect.width;h=rect.height;
       const small=w<610||h<410;
@@ -717,6 +723,7 @@ const CampaignRealm=(()=>{
       labels(c,points,w,h,tools,roseClear?rose:{x:0,y:0,w:0,h:0});
       pieces=CampaignPieces.draw(c,points,w,h,model.selected,hoverPiece,{x:rx,y:ry,r:roseClear?r:0},true);
       frame(c,w,h);
+      command.paint(c,points,pieces,w,h);
     }
     const cursor=e=>{const b=el.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top};};
     function hit(pos){
@@ -731,6 +738,7 @@ const CampaignRealm=(()=>{
       return d<16?nearest:CampaignPieces.hit(pieces,pos,true)||nearest;
     }
     function highlight(body){
+      command.hover(body);
       const id=body?.id;
       if(hover===id&&hoverPiece?.token===body?.token&&el.style.cursor!=="grabbing")return;
       hover=id;hoverPiece=body?.token?body:null;
@@ -746,13 +754,16 @@ const CampaignRealm=(()=>{
       if(e.button!==0)return;
       el.setPointerCapture(e.pointerId);pointers.set(e.pointerId,cursor(e));
       drag=pointers.size>1;el.style.cursor="grabbing";
+      if(drag)command.cancel();
+      else command.press(cursor(e));
     });
     on("pointermove",e=>{
       const a=pointers.get(e.pointerId),b=cursor(e);
-      if(!a){if(e.pointerType==="mouse")highlight(hit(b));return;}
+      if(!a){if(e.pointerType==="mouse")highlight(command.resolve(b));return;}
       const dx=b.x-a.x,dy=b.y-a.y;
       if(!drag&&Math.hypot(dx,dy)<5)return;
       drag=true;pointers.set(e.pointerId,b);
+      if(pointers.size===1&&command.move(b))return;
       if(pointers.size>1){
         const z=[...pointers.values()].find(pt=>pt!==b);
         const before=Math.hypot(a.x-z.x,a.y-z.y),after=Math.hypot(b.x-z.x,b.y-z.y);
@@ -763,7 +774,8 @@ const CampaignRealm=(()=>{
     function release(e){
       if(!pointers.delete(e.pointerId))return;
       if(pointers.size)return;
-      const body=hit(cursor(e));
+      if(command.release(cursor(e),e.type==="pointerup"))return;
+      const body=command.resolve(cursor(e));
       highlight(e.pointerType==="mouse"?body:undefined);
       if(!drag&&body&&e.type==="pointerup")onSelect(body.id,body.token);
     }
@@ -784,11 +796,12 @@ const CampaignRealm=(()=>{
     document.fonts?.ready.then(refresh);
     function destroy(){
       events.abort();resize.disconnect();cancelAnimationFrame(raf);pointers.clear();
+      command.clear();
       el.style.cssText=old.style;el.title=old.title;
       for(const [k,v] of [["aria-label",old.label],["tabindex",old.tab]])if(v===null)el.removeAttribute(k);else el.setAttribute(k,v);
       cache=model=null;points=[];
     }
-    return {update,reset,zoom,focus,travel,destroy};
+    return {update,reset,zoom,focus,travel,destroy,preview:command.preview,target:command.target};
   }
   return {mount};
 })();

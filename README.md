@@ -62,6 +62,12 @@ Open **Campaign** beside the game tabs. Choose [40K fifth edition](https://jffrs
 
 On all three maps, tap a **unit token** for its strength, orders of battle and equipment. The colour identifies its commander. A numbered stack opens a list of the units there. Zoom in to spread out tokens or use the same badges under **Orders**. The map shows living units in garrisons and with active fleets or warbands. Reserves, units in transit and forces hidden by fog stay off the map.
 
+**Deploy on the map.** Open **Deploy**, choose a player, then drag a token or a name from the list to a highlighted location. Use the warband or fleet name to place the whole group. In a shared lobby, use your own deployment zone and select **Ready** when you’re done.
+
+**Give orders.** Drag your token to a connected location or tap it, choose **Move on map** and pick a destination. Drag a stack to choose which unit gives the order. Review who moves and how many action points (AP) you’ll have left, then confirm or cancel. Drop troops at their current location to deploy, join a group or transfer to another friendly group. Joining a group and moving with it costs 1 AP plus travel. Fleets carry all embarked troops when they move.
+
+**Next move** in Orders suggests an action for the selected location. Choose **How to play** there for the objective and a short turn guide.
+
 The setup screen lets you choose a game, start a campaign, paste an invitation or import a campaign file. **Your campaigns** shows all three editions saved in this browser. Choose **Resume** for a local game or **Rejoin** for a shared room. Use **Continue setup** to recover an unfinished setup in this tab.
 
 ### The Old World
@@ -70,7 +76,11 @@ The setup screen lets you choose a game, start a campaign, paste an invitation o
 
 ![The Shattered Realms with Greyford contested by Bretonnia and the Warriors of Chaos](assets/realm-preview.jpg)
 
-Choose **New campaign → Realm** to set your season, map seed, roads, points and victory conditions. Under **Provinces**, name and place 3–12 settlements, choose terrain and assign landmarks. **Forces** sets each army’s home and starting provinces. **Deploy** assigns regiments to a marching warband, a garrison or the campaign reserve.
+Choose **New campaign → Realm** to set your season, map seed, roads, points and victory conditions. Under **Provinces**, name and place 3–12 settlements, choose terrain and assign landmarks. **Forces** sets each army’s home and starting provinces. **Deploy** assigns regiments to a marching warband, a garrison or the campaign reserve. The host can form a **New warband** during setup before inviting players.
+
+**Split a warband.** Drag a regiment to a neighbouring province and choose **Split & march**, or use **Split warband** to stay where you are. Choose whole regiments, leave at least one living regiment behind and optionally name the new warband. Splitting costs 1 AP plus any march cost. Each commander can field up to eight warbands. The original needs at least two cohesion. Both groups share the original attack and armour ratings and divide current and maximum cohesion equally, with odd points staying in the original. Splitting preserves spent actions.
+
+**Reunite troops.** With the field secure, transfer regiments between two friendly warbands in the province or merge the warbands for 1 AP. Merging requires matching attack and armour, and a combined maximum of 30 cohesion or less. Resolve any bombardment or incoming supply train tied to the departing warband first.
 
 * **Conquest** awards VP for provinces you hold free of enemy forces at round end.
 * **Capital defence** gives invaders until the last round to seize the capital with surviving regiments and drive its defenders from the settlement and field.
@@ -300,9 +310,9 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs tests/campaign-muster.cjs tests/campaign-fog.cjs tests/campaign-terrain.cjs tests/campaign-supply.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
+Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs tests/campaign-muster.cjs tests/campaign-fog.cjs tests/campaign-terrain.cjs tests/campaign-supply.cjs tests/campaign-orders.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
 
-Use `node tests/realm.cjs` to check Old World setup, field battles, raids, mounted scouts and mobile controls. Run `node tests/realm-weather.cjs` for seasons, terrain, ambushes and patrols. Run `node tests/supply-browser.cjs` for token taps, winter losses and private supply train raids. Use `node tests/operations-browser.cjs` to play The Siege of Greyford and The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
+Run `node tests/map-orders.cjs` to exercise mouse and touch deployment, movement on all three maps, warband splitting, transfer, merging and fog of war. Use `node tests/realm.cjs` to check Old World setup, field battles, raids, mounted scouts and mobile controls. Run `node tests/realm-weather.cjs` for seasons, terrain, ambushes and patrols. Run `node tests/supply-browser.cjs` for token taps, winter losses and private supply train raids. Use `node tests/operations-browser.cjs` to play The Siege of Greyford and The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
 
 Use Node 24 to run `node --test tests/rooms.cjs` against an in-memory database. With Playwright and Chrome, run `node tests/modes-browser.cjs` for shipboard missions and defence, then `node tests/campaign-launch.cjs` after a public build to check offline upgrades. Run `node tests/fog.cjs --local` for offline handoff. The optional `node tests/lobby.cjs` checks joining, roster privacy, points limits, starting zones, hidden orders, concurrent deployments, readiness and handoff. Add `--fog` to the lobby test to check independent roster uploads and disjoint deployment areas. `node tests/live.cjs` checks shared play. `node tests/four-commanders.cjs` deploys four players simultaneously in Heresy and The Old World. `node tests/fog.cjs` checks three independent fog views and `node tests/fog-boarding.cjs` checks battle recovery and a covered seat. Run `node tests/probe.cjs` for private reconnaissance in a live room or add `--local` to check offline play. Live tests use temporary rooms on the deployed service, isolated browser profiles and synthetic armies.
 

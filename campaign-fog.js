@@ -440,7 +440,10 @@ const CampaignFog=(()=>{
         }else report="Orbit of "+world.name+". "+a.die+" + "+mods.own+" = "+x+" vs "+a.other+" + "+mods.enemy+
           " = "+y+". "+(x===y?"Draw. Both lose 1 hull.":x>y?"Victory. Enemy driven off.":"Defeat. Your fleet withdrew.");
       }else report=events[0]?.text||"Order complete.";
-      if(a.type==="move"&&s.game==="tow"){
+      // Direct marches, newly split parties and garrison pickups all use a
+      // single march report. A client-supplied destination alone is not an
+      // ambush trigger, even if it happens to point at a hidden warband.
+      if(events.some(e=>e.ambushResult==="hit")&&s.game==="tow"){
         const trap=T.waiting(s,a.to);
         if(trap&&trap.player!==actor){
           ambushResult="hit";

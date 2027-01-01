@@ -19,7 +19,7 @@ CAMPAIGN = (
     "campaign-logistics.js", "campaign-support.js", "campaign-terrain.js", "campaign-operations.js",
     "campaign-operations.css", "campaign-atlas.js", "campaign-atlas.css",
     "campaign-muster.js", "campaign-lobby.js", "campaign-lobby.css", "campaign-home.css",
-    "campaign-wire.js", "campaign-fog.js",
+    "campaign-wire.js", "campaign-fog.js", "campaign-orders.js", "campaign-orders.css",
 )
 STATIC = (
     *CAMPAIGN,

@@ -183,9 +183,11 @@ const CampaignPieces=(()=>{
         const t=tokens[i],stack=i===n-1&&tokens.length>n?tokens.length-i:0;
         const back=stack?tokens.slice(i+1).find(a=>a.color!==t.color)?.color:null;
         const token=stack?"stack":t.id;
-        const title=stack?body.name+" · View all "+tokens.length+(medieval?" regiments":" units"):
-          t.name+" · "+t.kind+" · "+t.remaining+"/"+t.max+"\n"+body.name;
-        pieces.push({...t,stack,back,title,id,token,more:i>0,r:diameter/2-1.5,
+        const draggable=stack?tokens.some(m=>m.draggable):t.draggable;
+        const title=(stack?body.name+" · View all "+tokens.length+(medieval?" regiments":" units"):
+          t.name+" · "+t.kind+" · "+t.remaining+"/"+t.max+"\n"+body.name)+
+          (draggable?"\nDrag to choose a destination":"");
+        pieces.push({...t,stack,back,title,id,token,draggable,more:i>0,r:diameter/2-1.5,
           x:x+(i%cols+.5)*diameter,y:y+(Math.floor(i/cols)+.5)*diameter+1});
       }
     }
@@ -206,7 +208,197 @@ const CampaignPieces=(()=>{
   function compact(points,w,h){
     return w*h<160000&&points.length>8&&occupiedAt(points,w,h).length>4;
   }
-  return {path,draw,hit,compact};
+  // Taps and drags use the same AP labels. Draw over the existing cartography
+  // without reflowing it, so a province under the pointer stays there.
+  function targets(c,points,pieces,plan,active,w,h,medieval){
+    const small=w<610||h<410,compact=small||plan.targets.length>7;
+    const taken=[{x:0,y:h-62,w:186,h:62}],badges=[];
+    const sites=[];
+    for(const p of points){
+      if(p.x<0||p.x>w||p.y<0||p.y>h)continue;
+      const r=medieval?p.scale*31:p.r+4,x=p.x,y=p.y-(medieval?p.scale*10:0);
+      const art={x:x-r,y:y-r,w:2*r,h:2*r};
+      const order=plan.targets.find(t=>t.id===p.body.id);
+      if(order)sites.push({x,y,r,art,order,b:p.label});
+      taken.push(art);
+      if(p.label)taken.push(p.label);
+    }
+    for(const t of pieces)taken.push({x:t.x-t.r,y:t.y-t.r,w:2*t.r,h:2*t.r});
+    c.save();c.lineJoin="round";c.textAlign="center";c.textBaseline="middle";
+    c.font="700 "+(compact?12:14)+"px Source, sans-serif";
+    for(const {x,y,r,art,order,b} of sites){
+      const hot=active===order.id,good=order.enabled;
+      const edge=good?"#96ffc5":"#ff9d86",fill=good?"#124734":"#722118";
+      c.beginPath();c.arc(x,y,r+4,0,Math.PI*2);
+      c.strokeStyle="#170e09db";c.lineWidth=hot?7:4;c.stroke();
+      c.strokeStyle=edge;c.lineWidth=hot?4:2;
+      if(!good)c.setLineDash([4,3]);
+      c.stroke();c.setLineDash([]);
+      if(b){
+        c.strokeStyle=fill;c.lineWidth=hot?5:3;
+        c.strokeRect(b.x-1,b.y-1,b.w+2,b.h+2);
+        c.strokeStyle=edge;c.lineWidth=hot?3:1.5;
+        c.strokeRect(b.x-1,b.y-1,b.w+2,b.h+2);
+      }
+      let badge;
+      const short=order.cost?order.cost+" AP":order.label;
+      for(const label of compact?[short]:[order.label,short]){
+        const bw=Math.min(compact?79:149,Math.ceil(c.measureText(label).width)+23),bh=compact?19:23;
+        for(const q of [b,art]){
+          if(!q)continue;
+          const cx=q.x+(q.w-bw)/2,cy=q.y+(q.h-bh)/2;
+          for(const [left,top] of [[cx,q.y+q.h+3],[cx,q.y-bh-3],[q.x+q.w+3,cy],[q.x-bw-3,cy],
+            [q.x+q.w-bw,q.y-bh-3],[q.x,q.y+q.h+3]]){
+            const box={x:clip(Math.round(left),3,w-bw-3),y:clip(Math.round(top),3,h-bh-3),w:bw,h:bh};
+            if(!taken.some(a=>touches(a,box))){badge={...box,label,id:order.id};break;}
+          }
+          if(badge)break;
+        }
+        if(badge)break;
+      }
+      if(!badge)continue;
+      taken.push(badge);badges.push(badge);
+      const cx=badge.x+10,cy=badge.y+badge.h/2;
+      c.fillStyle=fill;c.strokeStyle=edge;c.lineWidth=hot?2:1;
+      c.fillRect(badge.x,badge.y,badge.w,badge.h);c.strokeRect(badge.x,badge.y,badge.w,badge.h);
+      c.beginPath();
+      if(good){c.moveTo(cx-5,cy);c.lineTo(cx-2,cy+3);c.lineTo(cx+4,cy-4);}
+      else{c.moveTo(cx-4,cy-4);c.lineTo(cx+3,cy+3);c.moveTo(cx-4,cy+3);c.lineTo(cx+3,cy-4);}
+      c.lineWidth=2;c.stroke();c.fillStyle="#fff5d9";
+      c.fillText(badge.label,badge.x+badge.w/2+6,cy+.5,badge.w-21);
+    }
+    c.restore();return badges;
+  }
+  function ghost(c,source,plan,pos,site,w,h,medieval){
+    const dest=site&&plan.targets.find(t=>t.id===site.id);
+    const color=dest?.enabled?"#9cffc5":site?"#ff9784":"#ffdf94";
+    c.save();
+    const {x,y}=pos;
+    c.beginPath();c.moveTo(source.x,source.y);c.lineTo(x,y);
+    c.lineWidth=4;c.strokeStyle="#130e0aec";c.stroke();
+    c.lineWidth=2;c.strokeStyle=color;c.setLineDash([7,4]);c.stroke();c.setLineDash([]);
+    c.beginPath();c.arc(x,y,6,0,Math.PI*2);
+    c.fillStyle=color;c.fill();c.strokeStyle="#271608";c.stroke();
+    const size=clip(source.r*1.15,17,25),up=y>size*3.8;
+    const gx=clip(x,size+4,w-size-4),gy=y+(up?-1:1)*(size+23);
+    c.globalAlpha=.93;
+    piece(c,{...source,x:gx,y:gy,color:plan.color||source.color},size,medieval,true);
+    const text=dest?(dest.enabled?"":"Unavailable · ")+dest.label:plan.name;
+    c.font="700 14px Source, sans-serif";c.textAlign="center";c.textBaseline="middle";
+    const width=Math.min(w-12,225,Math.ceil(c.measureText(text).width)+20);
+    const left=clip(gx-width/2,5,w-width-5),top=clip(gy+(up?-size-28:size+6),4,h-29);
+    c.fillStyle="#191513";c.strokeStyle=color;c.lineWidth=1.5;
+    c.fillRect(left,top,width,23);c.strokeRect(left,top,width,23);
+    c.fillStyle=color;c.fillText(text,left+width/2,top+12,width-12);c.restore();
+  }
+  // One gesture recognizer for both cameras. A token owns a primary drag
+  // only after its threshold is crossed and a legal plan is returned.
+  function commands(canvas,orders,hit,refresh,signal,medieval=false){
+    let source,plan,aim,pos,over,back,scene,badges=[],cancelled=false;
+    const description=canvas.getAttribute("aria-description");
+    function resolve(point){
+      const {x,y}=point;
+      if(!scene||x<0||y<0||x>scene.w||y>scene.h)return null;
+      if(x<198&&y>scene.h-66){
+        const rect=canvas.getBoundingClientRect();
+        if(document.elementFromPoint(rect.left+x,rect.top+y)?.closest(".cp-tools"))return null;
+      }
+      const b=badges.find(q=>x>=q.x&&y>=q.y&&x<=q.x+q.w&&y<=q.y+q.h);
+      return b?{id:b.id}:hit(point);
+    }
+    function hover(body){
+      if(aim&&over?.id!==body?.id){over=body;refresh();}
+    }
+    function target(clientX,clientY){
+      const r=canvas.getBoundingClientRect();
+      const b=resolve({x:clientX-r.left,y:clientY-r.top});
+      hover(b);
+      return b?b.token?{id:b.id,token:b.token}:{id:b.id}:null;
+    }
+    function cancel(){
+      if(!source)return;
+      cancelled=true;source=plan=over=pos=back=null;badges=[];
+      canvas.style.cursor="grab";refresh();
+    }
+    function describe(){
+      if(aim)canvas.setAttribute("aria-description",aim.name+". "+aim.targets.map(t=>{
+        const name=scene?.points.find(p=>p.body.id===t.id)?.body.name;
+        return (name?name+" · ":"")+t.label+(t.enabled?"":" · unavailable");
+      }).join(". "));
+      else if(description===null)canvas.removeAttribute("aria-description");
+      else canvas.setAttribute("aria-description",description);
+    }
+    function preview(next){
+      cancel();over=null;badges=[];aim=next;
+      describe();refresh();
+    }
+    function clear(){
+      scene=null;
+      if(aim)preview(null);
+      else cancel();
+    }
+    function press(point){
+      cancelled=false;
+      if(aim||!orders?.plan||!point)return;
+      const t=resolve(point);
+      if(t?.token&&t.draggable)source=t;
+    }
+    function move(point){
+      // Once cancelled, swallow the rest of this one-finger drag so
+      // Escape or a new turn cannot unexpectedly move the camera.
+      if(!source)return cancelled;
+      if(!plan){
+        plan=orders.plan(source.id,source.token);
+        if(!plan){source=null;return false;}
+      }
+      pos=point;over=resolve(pos);
+      canvas.style.cursor=over?(plan.targets.some(t=>t.id===over.id&&t.enabled)?"move":"no-drop"):"grabbing";
+      refresh();return true;
+    }
+    function release(point,valid){
+      if(!plan){
+        source=null;return cancelled;
+      }
+      const {id,token}=source,b=resolve(point);
+      const dest=b&&plan.targets.find(t=>t.id===b.id);
+      const empty=!plan.targets.length&&plan.empty;
+      cancel();
+      if(valid){
+        if(dest?.enabled)orders.drop(id,token,dest.id,b.token);
+        else orders.hint?.(empty||dest?.reason||(dest?dest.label+" · Unavailable":"Drop on a highlighted destination."));
+      }
+      return true;
+    }
+    function overlay(){
+      const {c,points,pieces,w,h}=scene;
+      badges=targets(c,points,pieces,plan||aim,over?.id,w,h,medieval);
+      if(plan)ghost(c,source,plan,pos,over,w,h,medieval);
+    }
+    function paint(c,points,pieces,w,h){
+      const first=!scene;
+      scene={c,points,pieces,w,h};
+      if(first&&aim)describe();
+      if(plan||aim)overlay();
+    }
+    // Reuse the last fully rendered frame during a drag. Only the ghost,
+    // prices and destination highlights need to follow the pointer.
+    function repaint(w,h){
+      if(!plan||!scene)return false;
+      if(scene.w!==w||scene.h!==h){cancel();return false;}
+      const {c}=scene;
+      if(!back){
+        back=document.createElement("canvas");back.width=canvas.width;back.height=canvas.height;
+        back.getContext("2d").drawImage(canvas,0,0);
+      }else c.drawImage(back,0,0,w,h);
+      overlay();return true;
+    }
+    window.addEventListener("keydown",e=>{
+      if(e.key==="Escape"&&source){cancel();e.preventDefault();e.stopPropagation();}
+    },{capture:true,signal});
+    window.addEventListener("blur",cancel,{signal});
+    return {press,move,release,cancel,preview,clear,paint,repaint,target,resolve,hover};
+  }
+  return {path,draw,hit,compact,commands};
 })();
 
 // Perspective chart rendered entirely on the device. Planet surfaces, lighting
@@ -651,11 +843,11 @@ const CampaignMap=(()=>{
   // Opening the order panel or editing a world can remount the same system.
   // Reuse only the latest seed's sky and up to twelve surface textures.
   let cache;
-  function mount(canvas,onSelect){
+  function mount(canvas,onSelect,orders){
     const ctx=canvas.getContext("2d",{alpha:false});
     if(!ctx){
       const skip=()=>{};
-      return {update:skip,zoom:skip,focus:skip,destroy:skip,reset:skip};
+      return {update:skip,zoom:skip,focus:skip,destroy:skip,reset:skip,preview:skip,target:()=>null};
     }
     const abort=new AbortController(),pointers=new Map();
     const buffer=layer(196,196).getContext("2d");
@@ -665,6 +857,7 @@ const CampaignMap=(()=>{
     let w,h,dpr,model,points=[],skyImage,starfield,textures,hover,frame=0;
     let yaw,pitch,magnification,panX,panY,dragged=false,centered;
     let flight,impact,pieces=[],hoverPiece;
+    const command=CampaignPieces.commands(canvas,orders,hit,redraw,abort.signal);
     function travel(from,to,color){
       if(matchMedia("(prefers-reduced-motion: reduce)").matches||
         model?.worlds.some(w=>w.fog&&(w.id===from||w.id===to)))return;
@@ -676,11 +869,13 @@ const CampaignMap=(()=>{
         frame=requestAnimationFrame(draw);
     }
     function reset(){
+      command.cancel();
       yaw=defaultYaw;pitch=0;magnification=1;panX=panY=0;centered=null;
       redraw();
     }
     reset();
     function update(next){
+      command.clear();
       // Clean before both hit testing and layout. A hidden counter must not
       // change a label's size, priority, tooltip or accessible description.
       if(next.worlds.some(w=>w.fog)){
@@ -778,6 +973,7 @@ const CampaignMap=(()=>{
       frame=0;
       const rect=canvas.getBoundingClientRect();
       if(!model||!rect.width||!rect.height)return;
+      if(command.repaint(rect.width,rect.height))return;
       if(w!==rect.width||h!==rect.height){
         if(w&&h){
           if((h>w*1.3)!==(rect.height>rect.width*1.3))panX=panY=0;
@@ -830,7 +1026,7 @@ const CampaignMap=(()=>{
       if(flight){
         const a=positions.get(flight.from),b=positions.get(flight.to);
         const time=clamp((performance.now()-flight.start)/940);
-        if(!a||!b||a.body.fog||b.body.fog||time>=1){flight=null;return;}
+        if(!a||!b||a.body.fog||b.body.fog||time>=1){flight=null;redraw();return;}
         const t=time*time*(3-2*time),dx=b.x-a.x,dy=b.y-a.y;
         ctx.save();ctx.translate(a.x+t*dx,a.y+t*dy);ctx.rotate(Math.atan2(dy,dx)+TAU/4);
         ctx.globalAlpha=Math.min(1,(1-time)*5,time*5);
@@ -840,8 +1036,10 @@ const CampaignMap=(()=>{
         vessel(ctx,0,0,flight.color,1.5);ctx.restore();
         redraw();
       }
+      command.paint(ctx,points,pieces,w,h);
     }
     function translate(x,y){
+      command.cancel();
       centered=null;
       const limit=Math.max(w,h)*magnification*.6;
       panX=clamp(panX+x,-limit,limit);panY=clamp(panY+y,-limit,limit);
@@ -864,6 +1062,7 @@ const CampaignMap=(()=>{
       centered=id;
     }
     function rotate(dx,dy){
+      command.cancel();
       centered=null;yaw+=dx;pitch=clamp(tilt()+pitch+dy,-1.13,1.13)-tilt();redraw();
     }
     function hit(pos){
@@ -883,6 +1082,7 @@ const CampaignMap=(()=>{
       return {x:e.clientX-rect.left,y:e.clientY-rect.top};
     }
     function highlight(body){
+      command.hover(body);
       if(hover===body?.id&&hoverPiece?.token===body?.token&&canvas.style.cursor!=="grabbing")return;
       hover=body?.id;
       hoverPiece=body?.token?body:null;
@@ -901,19 +1101,23 @@ const CampaignMap=(()=>{
     on("pointerdown",e=>{
       if(!model||e.button===1)return;
       canvas.setPointerCapture(e.pointerId);
-      pointers.set(e.pointerId,cursor(e));dragged=pointers.size>1;
+      const point=cursor(e);
+      pointers.set(e.pointerId,point);dragged=pointers.size>1;
+      if(dragged)command.cancel();
+      else command.press(e.button===0&&!e.shiftKey?point:null);
       canvas.style.cursor="grabbing";
     });
     on("pointermove",e=>{
       const prev=pointers.get(e.pointerId),current=cursor(e);
       if(!prev){
-        if(e.pointerType==="mouse")highlight(hit(current));
+        if(e.pointerType==="mouse")highlight(command.resolve(current));
         return;
       }
       const dx=current.x-prev.x,dy=current.y-prev.y;
       if(!dragged&&Math.hypot(dx,dy)<5)return;
       dragged=true;
       pointers.set(e.pointerId,current);
+      if(pointers.size===1&&command.move(current))return;
       if(pointers.size>1){
         const other=[...pointers.values()].find(p=>p!==current);
         const before=Math.hypot(other.x-prev.x,other.y-prev.y);
@@ -926,8 +1130,9 @@ const CampaignMap=(()=>{
     function release(e){
       if(!pointers.delete(e.pointerId))return;
       canvas.style.cursor="grab";
+      if(command.release(cursor(e),e.type==="pointerup"&&e.button===0))return;
       if(e.type!=="pointerup"||dragged||e.button!==0)return;
-      const b=hit(cursor(e));
+      const b=command.resolve(cursor(e));
       if(b)onSelect(b.id,b.token);
     }
     on("pointerup",release);on("pointercancel",release);on("lostpointercapture",release);
@@ -954,6 +1159,7 @@ const CampaignMap=(()=>{
     document.fonts?.load("650 14px Cinzel").then(redraw,redraw);
     function destroy(){
       abort.abort();resize.disconnect();
+      command.clear();
       cancelAnimationFrame(frame);
       canvas.style.cssText=oldStyle;canvas.title=oldTitle;
       for(const [key,value] of [["tabindex",oldTab],["aria-label",oldLabel]]){
@@ -961,7 +1167,7 @@ const CampaignMap=(()=>{
       }
       pointers.clear();model=null;
     }
-    return {update,zoom,reset,focus,destroy,travel};
+    return {update,zoom,reset,focus,destroy,travel,preview:command.preview,target:command.target};
   }
   return {mount};
 })();

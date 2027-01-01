@@ -458,6 +458,98 @@ const CampaignState=(()=>{
     return b;
   }
 
+  // The march is priced from the destination, even if the party has yet to
+  // form. Combining actions never discounts the extra order or caps the sum.
+  function orderCost(s,a){
+    if(["end","enable","note","rename"].includes(a.type))return 0;
+    if(a.type!=="move"&&a.type!=="embark-move"&&!(a.type==="split"&&a.to!==undefined))return 1;
+    const dest=world(s,a.to);
+    return (a.type==="move"?0:1)+(dest?T.march(s,dest).cost:1);
+  }
+  function journey(s,a,w){
+    const fantasy=s.game==="tow";
+    check(neighbors(s,w.id).includes(a.to),fantasy?"Choose a neighbouring province linked by road.":"Choose a destination one route away.");
+    const dest=world(s,a.to),march=T.march(s,dest),cost=orderCost(s,a);
+    const action=a.type==="move"?"Marching":a.type==="split"?"Splitting and marching":
+      fantasy?"Joining and marching":"Embarking and moving";
+    check(s.ap>=cost,(march.reason?march.reason+" · ":"")+action+" to "+dest.name+" costs "+cost+" AP.");
+    return (f,prefix="")=>{
+      const trap=fantasy&&T.waiting(s,dest.id);
+      delete f.ambush;
+      f.world=dest.id;
+      const route=prefix+f.name+(fantasy?" marched from ":" moved from ")+w.name+" to "+dest.name+
+        (fantasy||prefix?" ("+cost+" AP"+(march.reason?" · "+march.reason:"")+")":"");
+      if(trap&&trap.player!==f.player){
+        delete trap.ambush;
+        f.hull--;
+        log(s,route+". Woodland ambush! Lost 1 cohesion. "+(f.hull?
+          f.hull+"/"+f.max+" cohesion remaining.":retreat(s,f)+"."),{ambushResult:"hit"});
+        return;
+      }
+      const warning=fantasy?". Enemy warbands block the road into the settlement.":". Hostile fleets bar landing.";
+      log(s,route+(blocked(s,dest.id,s.turn)?warning:"."));
+    };
+  }
+  function inheritLocks(target,source){
+    if(source.fired)target.fired=true;
+    if(source.raided)target.raided=true;
+    if(source.boardedRound)target.boardedRound=Math.max(target.boardedRound||0,source.boardedRound);
+  }
+  function merge(s,f,target,w){
+    check(f.attack===target.attack&&f.armor===target.armor,"Choose warbands with matching attack and armour.");
+    check(f.max+target.max<=30,"The combined maximum cohesion cannot exceed 30.");
+    check(!s.strikes?.some(x=>x.fleet===f.id),"Spend this warband’s siege bombardment before merging it.");
+    check(!s.convoys?.some(c=>c.fleet===f.id),"Recall the supply train bound for this warband or wait for it to arrive.");
+    return ()=>{
+      target.hull+=f.hull;
+      target.max+=f.max;
+      inheritLocks(target,f);
+      for(const u of s.units)if(u.fleet===f.id)u.fleet=target.id;
+      s.fleets.splice(s.fleets.indexOf(f),1);
+      log(s,f.name+" merged into "+target.name+" at "+w.name+". Combined cohesion "+target.hull+"/"+target.max+".");
+    };
+  }
+  function detachmentId(s){
+    // Never include the parent ID, location or order number in a contact.
+    // An old sighting may still refer to a warband that has since merged.
+    const used=new Set([...s.fleets,...s.units,...s.worlds,...s.players].map(r=>r.id));
+    if(s.fog)for(const reports of s.sightings||[])for(const r of reports)used.add(r.kind==="fleet"?r.id:r.fleet);
+    const base="band-"+Math.floor(Math.random()*Number.MAX_SAFE_INTEGER).toString(36);
+    let id=base;
+    for(let n=2;used.has(id);n++)id=base+"-"+n;
+    return id;
+  }
+  function detachmentName(s,id){
+    // An automatically named contact should not reveal its parent's name
+    // or how many other warbands this commander has in the fog.
+    const names=["Ash Spears","Red Banners","High Watch","Storm Guard","Black Briars","Iron Talons","Dawn Riders","Grey Wardens"];
+    const start=parseInt(id.at(-1),36)%names.length;
+    const used=new Set(s.fleets.filter(f=>f.player===s.turn).map(f=>f.name));
+    return [...names.slice(start),...names.slice(0,start)].find(name=>!used.has(name));
+  }
+  function split(s,a,f,w,troops){
+    check(f.hull>=2,"A warband needs at least 2 cohesion to split.");
+    const count=s.fleets.filter(x=>x.player===s.turn).length;
+    check(count<8,"A commander can field at most 8 warbands.");
+    check(a.name===undefined||string(a.name,42),"Give the new warband a name of 1 to 42 characters.");
+    check(s.units.filter(u=>u.fleet===f.id&&u.remaining>0&&!u.reserve&&!u.omitted).length>troops.length,
+      "Leave at least one living regiment with the original warband.");
+    const move=a.to===undefined?null:journey(s,a,w);
+    return ()=>{
+      const id=detachmentId(s);
+      const child={id,player:f.player,world:w.id,name:a.name?.trim()??detachmentName(s,id),
+        max:Math.floor(f.max/2),hull:Math.floor(f.hull/2),attack:f.attack,armor:f.armor};
+      inheritLocks(child,f);
+      f.hull-=child.hull;f.max-=child.max;
+      s.fleets.push(child);
+      for(const u of troops)u.fleet=child.id;
+      const text=f.name+" formed "+child.name+" at "+w.name+" with "+troops.length+
+        (troops.length===1?" regiment":" regiments")+" and "+child.hull+"/"+child.max+" cohesion.";
+      if(move)move(child,text+" ");
+      else log(s,text);
+    };
+  }
+
   // Run all legality checks before touching the board or rolling dice.
   // Button availability and order resolution use exactly the same checks.
   function order(s,a,preview){
@@ -552,25 +644,8 @@ const CampaignState=(()=>{
       };
     }
     if(a.type==="move"){
-      check(neighbors(s,w.id).includes(a.to),fantasy?"Choose a neighbouring province linked by road.":"Choose a destination one route away.");
-      const dest=world(s,a.to),march=T.march(s,dest);
-      check(s.ap>=march.cost,march.reason+" · Marching to "+dest.name+" costs "+march.cost+" AP.");
-      return ()=>{
-        const trap=fantasy&&T.waiting(s,a.to);
-        if(f.ambush)delete f.ambush;
-        f.world=a.to;
-        const route=f.name+(fantasy?" marched from ":" moved from ")+w.name+" to "+dest.name+
-          (fantasy?" ("+march.cost+" AP"+(march.reason?" · "+march.reason:"")+")":"");
-        if(trap&&trap.player!==f.player){
-          delete trap.ambush;
-          f.hull--;
-          log(s,route+". Woodland ambush! Lost 1 cohesion. "+(f.hull?
-            f.hull+"/"+f.max+" cohesion remaining.":retreat(s,f)+"."),{ambushResult:"hit"});
-          return;
-        }
-        const warning=fantasy?". Enemy warbands block the road into the settlement.":". Hostile fleets bar landing.";
-        log(s,route+(blocked(s,a.to,s.turn)?warning:"."));
-      };
+      const move=journey(s,a,w);
+      return ()=>move(f);
     }
     if(a.type==="space"){
       const op=fleet(s,a.enemy);
@@ -579,26 +654,40 @@ const CampaignState=(()=>{
       check([a.die,a.other].every(d=>d==null||between(d,1,6)),"Enter a roll from 1 to 6, or roll automatically.");
       return ()=>duel(s,a,f,op,mods);
     }
-    check(a.type==="land"||a.type==="embark","Unknown campaign order.");
-    check(!blocked(s,w.id,s.turn),fantasy?"Take control of the field before transferring troops.":"Win control of orbit before transferring troops.");
-    const landing=a.type==="land";
+    check(["land","embark","embark-move","transfer"].includes(a.type)||fantasy&&["split","merge"].includes(a.type),"Unknown campaign order.");
+    if(a.type!=="split")check(!blocked(s,w.id,s.turn),fantasy?"Take control of the field before transferring troops.":"Win control of orbit before transferring troops.");
+    const landing=a.type==="land",transfer=a.type==="transfer";
+    const target=transfer||a.type==="merge"?fleet(s,a.target):f;
+    if(transfer||a.type==="merge"){
+      check(target?.player===s.turn&&target!==f&&target.hull&&target.world===w.id,
+        fantasy?"Choose another active friendly warband here.":"Choose another operational friendly fleet here.");
+      if(a.type==="merge")return merge(s,f,target,w);
+    }
     check(Array.isArray(a.units)&&a.units.length,fantasy?"Choose at least one regiment to transfer.":"Choose at least one unit to transfer.");
     const selection=new Set(a.units);
     check(selection.size===a.units.length,fantasy?"Select each regiment at most once.":"Select each unit at most once.");
     const troops=s.units.filter(u=>selection.has(u.id));
-    check(troops.length===selection.size&&troops.every(u=>u.player===s.turn&&u.remaining>0&&
-      (landing?u.fleet===f.id:u.world===w.id)),fantasy?"Select regiments present at the departure point.":"Select your living units at the departure point.");
+    const attached=landing||transfer||a.type==="split";
+    check(troops.length===selection.size&&troops.every(u=>u.player===s.turn&&u.remaining>0&&!u.omitted&&!u.reserve&&
+      (attached?u.fleet===f.id:u.world===w.id)),fantasy?"Select regiments present at the departure point.":"Select your living units at the departure point.");
+    if(a.type==="split")return split(s,a,f,w,troops);
+    const move=a.type==="embark-move"?journey(s,a,w):null;
     return ()=>{
       for(const u of troops){
         u.world=landing?w.id:null;
-        u.fleet=landing?null:f.id;
+        u.fleet=landing?null:target.id;
       }
       const names=troops.slice(0,3).map(u=>u.name).join(", ")+(troops.length>3?" and "+(troops.length-3)+" more":"");
+      if(transfer){
+        log(s,names+" transferred from "+f.name+" to "+target.name+" at "+w.name+".");
+        return;
+      }
       let text;
       if(fantasy)text=names+(landing?" left "+f.name+" to enter the settlement of ":" joined "+f.name+" at ")+w.name+".";
       else text=names+(landing?" landed from ":" embarked on ")+f.name+" at "+w.name+".";
       if(onGround(s,w.id).length)text+=settle(s,w);
-      log(s,text);
+      if(move)move(f,text+" ");
+      else log(s,text);
     };
   }
   function error(s,a){
@@ -609,13 +698,13 @@ const CampaignState=(()=>{
     check(s.viewer===undefined&&s.sight===undefined&&s.intel===undefined,"Orders require the full campaign.");
     const next=structuredClone(s);
     const perform=order(next,a,false);
-    if(a.type!=="end"&&a.type!=="enable")next.ap-=a.type==="move"?T.march(next,world(next,a.to)).cost:1;
+    next.ap-=orderCost(next,a);
     perform();
     if(next.operations)H.prune(next);
     if(next.game==="tow")for(const f of next.fleets)if(f.ambush&&!T.canHide(next,f))delete f.ambush;
     return next;
   }
-  return {create,validate,zoneProblem,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply,
+  return {create,validate,zoneProblem,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply,orderCost,
     attrition,trains:L.trains};
 })();
 if(typeof module!=="undefined")module.exports=CampaignState;

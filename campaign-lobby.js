@@ -317,7 +317,7 @@ const CampaignLobby=(()=>{
           (isFleet?`Move ${x.name} into orbit above ${w.name}`:`Land ${x.name} on ${w.name}`));
         const placed=tow(s)?(isFleet?"In field":"Garrison"):(isFleet?"In orbit":"Landed");
         return `<div class="cl-piece" data-id="${esc(x.id)}" data-here="${!!here}">
-          <div><b>${esc(x.name)}${!isFleet&&carries(s,x.id)?" · Relic":""}</b><small>${stat}</small></div>
+          <div><button type="button" class="co-place" data-grip="${isFleet?"@":""}${esc(x.id)}" data-v="${isFleet?"@":""}${esc(x.id)}" data-cp="aim-piece"${busy?" disabled":""}>${icon("aim")}<b>${esc(x.name)}${!isFleet&&carries(s,x.id)?" · Relic":""}</b></button><small>${stat}</small></div>
           <div><select name="${action}" data-v="${esc(x.id)}" aria-label="${esc(x.name)} · ${isFleet?(tow(s)?"Province":"Orbit"):"Deployment"}"${busy?" disabled":""}>${places}</select>
             ${w?`<button type="button" data-cp="${action}" data-v="${esc(x.id)}"${busy||here||!legal?" disabled":""}
               ${here?"":`title="${target}" aria-label="${target}"`}>${icon(here?"check":"aim")}
@@ -331,7 +331,7 @@ const CampaignLobby=(()=>{
       return `<section class="cp-lobby cp-deployment" data-selected="${esc(selected)}" data-allowed="${legal}">
         <div class="cl-title"><h2>Deployment</h2><span>${fmt(details.points)} pts</span></div>
         <div class="cl-limit">${team(p)} · ${limit(s)}</div>
-        <p class="cl-guidance" role="status">${status} ${tow(s)?"Select a province, then tap its name beside a warband or regiment. Use the lists to attach regiments to warbands":"Select a planet, then tap its name beside a fleet or unit. Use the lists to embark troops"}${s.operations?" or hold them in reserve":""}.</p>
+        <p class="cl-guidance" role="status">${status} Drag a token onto the map or tap a name below, then choose a highlighted location. Select Ready when finished.</p>
         ${warning?'<p class="cp-callout">'+esc(warning)+'</p>':""}
         <div class="cl-list-title">${icon(tow(s)?"flag":"orbit")} Your deployment zone</div>
         ${w&&!legal?`<p class="cl-outside" role="status">${icon("warning")} ${esc(w.name)} is outside your deployment zone. Choose a ${tow(s)?"province":"planet"} below.</p>`:""}
