@@ -53,6 +53,53 @@ const CampaignLogistics=(()=>{
   function secure(s,id,p){
     return !!s.operations&&connected(s,p).has(id);
   }
+  // Supply trains commit to the shortest clear road on dispatch. A new
+  // shortcut later on cannot move the wagons past a roadblock.
+  function route(s,id,p){
+    const open=connected(s,p),home=player(s,p)?.home;
+    if(!open.has(home)||!open.has(id))return [];
+    const paths=new Map([[home,[home]]]);
+    for(const [here,path] of paths){
+      if(here===id)return path;
+      for(const [a,b] of s.links){
+        const next=here===a?b:here===b?a:null;
+        if(open.has(next)&&!paths.has(next))paths.set(next,[...path,next]);
+      }
+    }
+    return [];
+  }
+  const passes=(c,id)=>c.route?c.route.includes(id):c.world===id;
+  function trains(s,id,p=s.turn){
+    if(s.game!=="tow"||!s.operations||!p)return 0;
+    if(s.intel)return s.viewer===p?s.intel.trains?.find(r=>r.world===id)?.count||0:0;
+    const own=new Set(s.units.filter(u=>u.player===p).map(u=>u.id));
+    return s.convoys.filter(c=>passes(c,id)&&!own.has(c.unit)).length;
+  }
+  const raidThreshold=(s,f)=>s.fleets.some(x=>x.world===f.world&&x.player!==f.player&&x.hull)?5:4;
+  function raid(s,f){
+    check(s.game==="tow"&&s.operations,"Supply train raids require Old World campaign operations.");
+    check(!f.raided,"This warband has already tried to raid a supply train this turn.");
+    check(s.units.some(u=>u.fleet===f.id&&u.remaining&&!u.reserve&&!u.omitted),"Attach a regiment to raid a supply train.");
+    check(trains(s,f.world,f.player),"No enemy supply train passes through this province.");
+    // Only resolution on the complete board identifies the cargo. Neither
+    // the requested train nor a die supplied by a client selects the result.
+    return ()=>{
+      const units=new Map(s.units.map(u=>[u.id,u]));
+      let train;
+      for(const c of s.convoys)if(passes(c,f.world)&&units.get(c.unit).player!==f.player&&
+        (!train||c.arrival<train.arrival))train=c;
+      const u=units.get(train.unit),place=world(s,f.world).name;
+      const roll=1+Math.floor(Math.random()*6),target=raidThreshold(s,f),success=roll>=target;
+      f.raided=true;
+      if(success)s.convoys.splice(s.convoys.indexOf(train),1);
+      const result="Supply train raid at "+place+". Rolled "+roll+" (needed "+target+"+). ";
+      if(s.fog)s.log.push({round:s.round,player:u.player,private:true,text:result+
+        (success?"Raiders destroyed the wagons. "+u.name+" awaits a new dispatch. Lost "+train.cost+" RP.":
+          "The train carrying "+u.name+" escaped.")});
+      log(s,result+(success?"Raid successful. The wagons were destroyed and the regiment returned to reserve.":
+        "Raid failed. The supply train escaped.")+(!s.fog&&success?" "+u.name+" must be dispatched again. Lost "+train.cost+" RP.":""));
+    };
+  }
   function active(s,id){
     if(s.intel)return s.intel.active.includes(id);
     const w=world(s,id);
@@ -107,6 +154,13 @@ const CampaignLogistics=(()=>{
       // destination falls, the recipient moves or a forge changes hands.
       check(world(s,c.world)&&(c.fleet===null||ship(s,c.fleet)?.player===u.player),
         "Invalid destination for "+u.name+".");
+      if(c.route!==undefined){
+        const road=c.route;
+        check(fantasy&&Array.isArray(road)&&road.length>0&&road.length<=s.worlds.length&&
+          road[0]===player(s,u.player).home&&road.at(-1)===c.world&&new Set(road).size===road.length&&
+          road.every((id,i)=>world(s,id)&&(!i||s.links.some(pair=>pair.includes(road[i-1])&&pair.includes(id)))),
+          "Invalid supply train route.");
+      }
       check(between(c.arrival,(o.since??1)+o.delay,Math.min(s.round+o.delay,s.roundLimit)),
         fantasy?"Invalid supply train arrival date.":"Invalid convoy arrival date.");
       check(between(c.cost,Math.max(1,missing(u)-1),missing(u)),fantasy?"Invalid supply train cost.":"Invalid convoy cost.");
@@ -119,6 +173,10 @@ const CampaignLogistics=(()=>{
 
   function blocker(s,c,p){
     if(!secure(s,c.world,p))return s.game==="tow"?"Open a road from home and clear enemy troops from the field and settlement.":"Secure a route from home and clear hostile troops and fleets.";
+    if(c.route){
+      const open=connected(s,p);
+      if(c.route.some(id=>!open.has(id)))return "Reopen the original supply road or recall the train and dispatch it again.";
+    }
     if(c.fleet!==null){
       const f=ship(s,c.fleet);
       if(!f||f.player!==p||!f.hull||f.world!==c.world)return s.game==="tow"?"The receiving warband must be in this province with cohesion remaining.":"The receiving fleet must be operational and in orbit here.";
@@ -147,6 +205,7 @@ const CampaignLogistics=(()=>{
     const c={unit:u.id,world:a.world,fleet:a.fleet??null,arrival,cost:cost(s,u)};
     const reason=blocker(s,c,p.id);
     check(!reason,reason);
+    if(fantasy)c.route=route(s,c.world,p.id);
     affordable(p,c.cost);
     return ()=>{
       p.rp-=c.cost;
@@ -183,6 +242,7 @@ const CampaignLogistics=(()=>{
       return false;
     });
   }
-  return {initialize,validate,secure,active,income,relay,bastion,cost,refit,affordable,blocker,order,begin};
+  return {initialize,validate,secure,active,income,relay,bastion,cost,refit,affordable,blocker,order,begin,
+    connected,route,passes,trains,raidThreshold,raid};
 })();
 if(typeof module!=="undefined")module.exports=CampaignLogistics;

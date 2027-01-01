@@ -229,9 +229,9 @@ const CampaignFog=(()=>{
     v.lastSeen=viewer?(s.sightings?.[s.players.findIndex(p=>p.id===viewer)]||[]).map(r=>fields(r,reportFields)):[];
     v.scans=viewer?(s.probes||[]).filter(r=>r.turn===viewer).map(r=>fields(r,scanFields)):[];
     v.fleets=live.fleets
-      .map(f=>fields(f,"id player name world hull max attack armor boardedRound fired"+(f.player===viewer?" ambush":"")));
+      .map(f=>fields(f,"id player name world hull max attack armor boardedRound fired"+(f.player===viewer?" ambush raided":"")));
     v.units=live.units
-      .map(u=>fields(u,"id source purchase name player world fleet max remaining points damage battles wins reserve"));
+      .map(u=>fields(u,"id source purchase name player world fleet max remaining points damage battles wins reserve stragglers"));
     v.players=s.players.map(p=>{
       const own=p.id===viewer;
       const row=fields(p,"id name color home score"+(own?" deployWorlds omitted rp":""));
@@ -241,7 +241,7 @@ const CampaignFog=(()=>{
     if(s.operations){
       v.operations=fields(s.operations,"start income delay since");
       const pieces=new Set(v.units.map(u=>u.id)),own=new Set(troops(v,viewer).map(u=>u.id));
-      v.convoys=s.convoys.filter(c=>own.has(c.unit)).map(c=>fields(c,"unit fleet world cost arrival"));
+      v.convoys=s.convoys.filter(c=>own.has(c.unit)).map(c=>fields(c,"unit fleet world cost arrival route"));
       v.relics=s.relics.filter(r=>r.unit?pieces.has(r.unit):seen.has(r.world)).map(r=>fields(r,"id name world unit"));
       v.strikes=s.strikes.filter(x=>seen.has(x.world)).map(x=>fields(x,"player enemy world fleet kind bonus die"));
     }
@@ -253,6 +253,7 @@ const CampaignFog=(()=>{
       relay:s.players.filter(p=>(p.id===viewer||v.fleets.some(f=>f.player===p.id))&&L.relay(s,p.id)).map(p=>p.id),
       income:viewer?S.income(s,viewer):0
     };
+    if(s.game==="tow"&&s.operations)v.intel.trains=sight.map(world=>({world,count:S.trains(s,world,viewer)})).filter(t=>t.count);
     v.log=s.log.filter(e=>e.player===viewer&&e.private===true).map(e=>fields(e,"round player text probeRoll ambushResult"));
     validateReports(v);
     return contacts(v);
@@ -268,6 +269,10 @@ const CampaignFog=(()=>{
       Number.isInteger(intel.income)&&intel.income>=0&&intel.income<=240);
     check(intel.supply.every(w=>id&&where(v,w)?.owner===id)&&intel.active.every(w=>
       seen.includes(w)||id&&where(v,w)?.owner===id));
+    if(intel.trains!==undefined)check(v.game==="tow"&&v.operations&&Array.isArray(intel.trains)&&
+      unique(intel.trains.map(t=>t?.world))&&intel.trains.every(t=>object(t)&&
+        Object.keys(t).every(k=>k==="world"||k==="count")&&seen.includes(t.world)&&
+        Number.isInteger(t.count)&&t.count>0&&t.count<=9000),"Invalid supply train contact.");
     check(intel.relay.every(p=>p===id&&id||v.fleets.some(f=>f.player===p)));
     check(v.log.every(e=>e.player===id&&(e.probeRoll===undefined||
       Number.isInteger(e.probeRoll)&&e.probeRoll>=1&&e.probeRoll<=6)));
@@ -306,12 +311,12 @@ const CampaignFog=(()=>{
     for(const f of original){
       const next=pick.fleets.find(x=>x.id===f.id);
       check(next&&["player","name","max","hull","attack","armor"].every(k=>next[k]===f[k])&&
-        !next.boardedRound&&!next.fired&&next.ambush===undefined,fantasy?"Keep the original warband ratings.":"Keep the original fleet ratings.");
+        !next.boardedRound&&!next.fired&&next.ambush===undefined&&next.raided===undefined,fantasy?"Keep the original warband ratings.":"Keep the original fleet ratings.");
       f.world=next.world;
     }
     check(Array.isArray(pick.units)&&pick.units.length&&pick.units.every(u=>u.player===p.id&&
       (!owners.has(u.id)||owners.get(u.id)===p.id)&&
-      !u.omitted&&!u.battles&&!u.wins&&!u.damage&&u.remaining===(u.reserve?0:u.max)),fantasy?"Deploy only your own regiments at full strength.":"Deploy only your own units at full strength.");
+      !u.omitted&&!u.battles&&!u.wins&&!u.damage&&u.stragglers===undefined&&u.remaining===(u.reserve?0:u.max)),fantasy?"Deploy only your own regiments at full strength.":"Deploy only your own units at full strength.");
     const units=pick.units.map(u=>fields(u,"id source purchase name player world fleet max remaining points damage reserve"));
     s.units=s.units.filter(u=>u.player!==p.id).concat(units);
     p.name=q.name;p.roster=q.roster;p.omitted=q.omitted||[];
@@ -347,7 +352,7 @@ const CampaignFog=(()=>{
     full(initial);
     check(initial.round===1&&!initial.winner&&initial.turn===initial.players[0].id&&initial.ap===initial.actions&&
       !initial.convoys?.length&&!initial.strikes?.length&&initial.players.every(p=>!p.score)&&
-      initial.fleets.every(f=>!f.boardedRound&&!f.fired&&!f.ambush&&f.hull===f.max)&&
+      initial.fleets.every(f=>!f.boardedRound&&!f.fired&&!f.ambush&&!f.raided&&f.hull===f.max)&&
       initial.units.every(u=>!u.battles&&!u.wins&&!u.damage&&(u.reserve||u.remaining===u.max)),"Deploy before play begins.");
     check(Array.isArray(picks)&&picks.length===initial.players.length,"Check the submitted commanders.");
     const s=structuredClone(initial);
@@ -417,7 +422,10 @@ const CampaignFog=(()=>{
       if(a.type==="end"){
         report=next.winner?next.winner==="draw"?"Campaign drawn.":owner(next,next.winner).name+" wins the campaign.":
           owner(next,next.turn).name+" takes command."+(next.star!==s.star?" "+T.seasons[next.star]+" begins. "+T.weather[next.star]:"");
+        for(const e of events)if(e.player!==actor||e.attrition)next.log.push({...e,private:true});
+      }else if(a.type==="raid-train"){
         for(const e of events)if(e.player!==actor)next.log.push({...e,private:true});
+        report=events.find(e=>e.player===actor).text;
       }else if(a.type==="ground"||a.type==="board")report=battleReport(s,next,a);
       else if(a.type==="space"){
         const world=where(s,ship(s,a.fleet).world),mods=S.space(s,a);

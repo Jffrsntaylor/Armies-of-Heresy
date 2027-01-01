@@ -105,7 +105,7 @@ const Battle=(()=>{
     const all=new Map(BattleUnits.build(db,roster).map(u=>[u.id,u]));
     return forces.map(f=>{
       const entry=all.get(f.source);
-      if(!entry||!text(f.name,256)||!f.name.trim()||!f.remaining||!validDamage(entry,f.damage,f.remaining))
+      if(!entry||!text(f.name,256)||!f.name.trim()||!f.remaining||!validDamage(entry,f.damage,f.remaining+(f.stragglers||0)))
         throw Error("Unknown campaign unit or invalid model damage.");
       all.delete(f.source); // Each card can only deploy once.
       return Object.freeze({...entry,label:f.name});
@@ -118,7 +118,8 @@ const Battle=(()=>{
       // Manual headcounts lack individual wounds. Restore those saves using
       // Battle Mode's ordinary troops-first casualty allocation.
       if(f.damage)Object.assign(baseline.units[u.id],structuredClone(f.damage));
-      else S.adjust(u,baseline,f.remaining-u.max);
+      const delta=f.remaining-S.remaining(u,baseline);
+      if(delta)S.adjust(u,baseline,delta);
     }
     return baseline;
   }

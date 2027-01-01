@@ -396,7 +396,7 @@ const CampaignRealm=(()=>{
     if(troops.length)text.push("Garrison · "+regiments(troops.reduce((n,t)=>n+t.units,0)));
     for(const f of bands)text.push("Warband · "+f.name+" · "+regiments(f.units));
     return {id:w.id,name:w.name,type:w.type,x:w.x,y:w.y,color:w.color,fog:w.fog,marchCost,affordable:w.affordable,ambush,
-      marks,caption:text.join("\n"),counters:[...troops.map(t=>({color:t.color,n:t.units,shield:true})),
+      tokens:w.fog?[]:w.tokens,marks,caption:text.join("\n"),counters:[...troops.map(t=>({color:t.color,n:t.units,shield:true})),
       ...bands.map(f=>({color:f.color,n:f.units})),...marks.filter(m=>m.n!==undefined)]};
   }
   const overlap=(a,b)=>Math.max(0,Math.min(a.x+a.w,b.x+b.w)-Math.max(a.x,b.x))*
@@ -436,13 +436,15 @@ const CampaignRealm=(()=>{
     // When plotting a hub that spans most of a narrow screen, reserve
     // the second line for the march price and any alerts.
     const crowded=tight&&w<360&&points.filter(p=>p.body.marchCost).length>6;
+    const compact=CampaignPieces.compact(points,w,h);
     const taken=[],visible=[];
     for(const p of ordered){
       const {body,x,y,scale:k,active}=p;
       if(x<0||y<0||x>w||y>h)continue;
       const icons=body.marks.filter(m=>m.n===undefined),step=size+4;
       const max=small?active?4:tight?2:3:6;
-      const counters=crowded&&body.marchCost?body.counters.filter(m=>m.key):body.counters;
+      const trim=crowded&&body.marchCost||compact&&!active&&body.tokens?.length;
+      const counters=trim?body.counters.filter(m=>m.key):body.counters;
       const row=counters.slice(0,max);
       if(counters.length>max)row.push({more:true,n:"+"+(counters.length-max)});
       c.font=count;
@@ -582,6 +584,7 @@ const CampaignRealm=(()=>{
     el.style.touchAction="none";el.style.cursor="grab";el.tabIndex=0;
     const events=new AbortController(),pointers=new Map();
     let model,cache,geometry,points=[],w=0,h=0,panX=0,panY=0,mag=1,raf=0,hover,journey,drag,locate;
+    let pieces=[],hoverPiece;
     const world=id=>model?.worlds.find(w=>w.id===id);
     function refresh(){
       if(!raf&&model&&!events.signal.aborted&&el.isConnected)raf=requestAnimationFrame(draw);
@@ -619,13 +622,15 @@ const CampaignRealm=(()=>{
     function update(data){
       if(!model||data.seed!==model.seed){reset();journey=null;}
       if(model?.selected!==data.selected)locate=null;
+      pieces=[];hoverPiece=null;
       model={...data,worlds:data.worlds.map(province)};
       geometry=JSON.stringify([data.seed,data.star,data.links,model.worlds.map(p=>[p.id,p.type,p.x,p.y])]);
       if(journey&&(world(journey.from)?.fog||world(journey.to)?.fog))journey=null;
       const active=world(model.selected);
       const routes=model.worlds.filter(w=>w.marchCost).map(w=>w.name+" · "+marchText(w)+(w.ambush?" · Ambush set":""));
       el.setAttribute("aria-label","Realm map. Drag or use arrow keys to pan. Use plus or minus to zoom, Home to fit. Select a province from the list."+
-        (active?" "+active.caption:"")+(routes.length?"\n"+routes.join("\n"):""));
+        (active?" "+active.caption:"")+(routes.length?"\n"+routes.join("\n"):"")+
+        (active?.tokens?.length?"\nInspect individual regiments in Orders.":""));
       el.title=world(hover)?.caption||old.title;
       refresh();
     }
@@ -709,26 +714,34 @@ const CampaignRealm=(()=>{
           oval(c,x,y,6,3,ink);pennant(c,x,y-9,journey.color);refresh();
         }
       }
-      labels(c,points,w,h,tools,roseClear?rose:{x:0,y:0,w:0,h:0});frame(c,w,h);
+      labels(c,points,w,h,tools,roseClear?rose:{x:0,y:0,w:0,h:0});
+      pieces=CampaignPieces.draw(c,points,w,h,model.selected,hoverPiece,{x:rx,y:ry,r:roseClear?r:0},true);
+      frame(c,w,h);
     }
     const cursor=e=>{const b=el.getBoundingClientRect();return {x:e.clientX-b.left,y:e.clientY-b.top};};
-    function hit({x,y}){
+    function hit(pos){
+      const {x,y}=pos,piece=CampaignPieces.hit(pieces,pos);
+      if(piece)return piece;
       let nearest,d=Infinity;
       for(const p of points){
-        if(contains(p.label,x,y))return p.body.id;
+        if(contains(p.label,x,y))return p.body;
         const dist=Math.hypot(x-p.x,y-p.y+12*p.scale);
-        if(dist<Math.max(23,38*p.scale)&&dist<d){nearest=p.body.id;d=dist;}
+        if(dist<Math.max(23,38*p.scale)&&dist<d){nearest=p.body;d=dist;}
       }
-      return nearest;
+      return d<16?nearest:CampaignPieces.hit(pieces,pos,true)||nearest;
     }
-    function highlight(id){
-      if(hover===id&&el.style.cursor!=="grabbing")return;
-      hover=id;el.title=world(id)?.caption||old.title;
+    function highlight(body){
+      const id=body?.id;
+      if(hover===id&&hoverPiece?.token===body?.token&&el.style.cursor!=="grabbing")return;
+      hover=id;hoverPiece=body?.token?body:null;
+      el.title=hoverPiece?.title||world(id)?.caption||old.title;
       el.style.cursor=id?"pointer":"grab";refresh();
     }
     function on(name,fn){
       el.addEventListener(name,fn,{signal:events.signal,passive:false});
     }
+    // The picker can open under this finger before a compatibility click.
+    on("touchstart",e=>{if(e.cancelable)e.preventDefault();});
     on("pointerdown",e=>{
       if(e.button!==0)return;
       el.setPointerCapture(e.pointerId);pointers.set(e.pointerId,cursor(e));
@@ -750,9 +763,9 @@ const CampaignRealm=(()=>{
     function release(e){
       if(!pointers.delete(e.pointerId))return;
       if(pointers.size)return;
-      const id=hit(cursor(e));
-      highlight(e.pointerType==="mouse"?id:undefined);
-      if(!drag&&id&&e.type==="pointerup")onSelect(id);
+      const body=hit(cursor(e));
+      highlight(e.pointerType==="mouse"?body:undefined);
+      if(!drag&&body&&e.type==="pointerup")onSelect(body.id,body.token);
     }
     on("pointerup",release);on("pointercancel",release);on("lostpointercapture",release);
     on("pointerleave",()=>{if(!pointers.size)highlight(undefined);});

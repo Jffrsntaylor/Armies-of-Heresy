@@ -17,9 +17,11 @@ const CampaignOperations=(()=>{
   const here=(s,u)=>u?.world||ship(s,u?.fleet)?.world;
   const card=(s,symbol,title,tag,content="")=>`<section class="op-card op-${symbol}"><div class="op-row">
     ${A.icon(symbol,s)}<b>${esc(title)}</b><small>${esc(tag)}</small></div>${content}</section>`;
+  const road=(s,ids)=>ids.map(id=>world(s,id).name).join(" → ");
   const status=(s,c)=>{
     const reason=L.blocker(s,c,unit(s,c.unit).player);
-    return reason?"Delayed · "+reason:"Due in round "+c.arrival+" · "+world(s,c.world).name+(c.fleet?" / "+ship(s,c.fleet).name:"");
+    const due=reason?"Delayed · "+reason:"Due in round "+c.arrival+" · "+world(s,c.world).name+(c.fleet?" / "+ship(s,c.fleet).name:"");
+    return due+(c.route?" · Road from "+road(s,c.route):"");
   };
   function create({button,option,choices,select,field,num,pair,msg,help,check,flag,prompt,applyOrder,actionBar}){
     function settings(s){
@@ -45,7 +47,9 @@ const CampaignOperations=(()=>{
     function mapMeta(s,w){
       if(hidden(s,w.id))return {fog:true};
       if(!s.operations)return {site:undefined};
-      return {site:w.site,active:L.active(s,w.id),convoys:s.convoys?.filter(c=>c.world===w.id).length||0,
+      const traffic=projected(s)?S.trains(s,w.id,s.viewer):0;
+      return {site:w.site,active:L.active(s,w.id),convoys:(s.convoys?.filter(c=>L.passes(c,w.id)).length||0)+traffic,
+        through:!!traffic||s.convoys?.some(c=>c.world!==w.id&&L.passes(c,w.id)),
         relic:s.relics?H.relics(s).some(r=>r.world===w.id):w.site==="shrine"&&!w.bearer||
           s.worlds.some(x=>x.bearer&&here(s,unit(s,x.bearer))===w.id),
         strike:s.strikes?.some(x=>x.world===w.id)||false};
@@ -80,7 +84,10 @@ const CampaignOperations=(()=>{
         const reason=S.orbit(s,w.id)===s.turn?"":tow(s)?"Drive enemy warbands from the field to fire.":"Clear hostile ships to fire.";
         html+=button("fire-mission",fire(s),"aim",w.id,"cp-wide",reason)+(reason?msg(reason):"");
       }
-      for(const c of s.convoys.filter(c=>c.world===w.id))html+=card(s,"convoy",unit(s,c.unit).name,tow(s)?"Supply train":"Convoy",msg(status(s,c)));
+      const targets=S.trains(s,w.id,commander(s)?.id);
+      if(targets)html+=card(s,"convoy","Enemy supply trains",String(targets),
+        msg("Raid this road with a warband and an attached regiment. An enemy warband makes the raid harder."));
+      for(const c of s.convoys.filter(c=>L.passes(c,w.id)))html+=card(s,"convoy",unit(s,c.unit).name,tow(s)?"Supply train":"Convoy",msg(status(s,c)));
       return html;
     }
     function unitInfo(s,u,editable){
@@ -147,10 +154,14 @@ const CampaignOperations=(()=>{
       }
       prompt(tow(s)?"Dispatch supply train":"Dispatch convoy",card(s,"convoy",u.name,price+" RP",msg("Full strength · "+u.max+" model"+(u.max===1?"":"s")+" · "+fmt(u.points)+" pts"))+
         select("Destination","destination",dest.map((d,i)=>option(i,d.name+(d.ok?"":" · Cut off"),dest.indexOf(initial))).join(""))+
-        holder+msg(tow(s)?"Enemy troops, a blocked road or an absent warband delay the supply train. It tries again at the start of your next turn. Recall it for 1 AP to recover the RP.":
+        holder+msg(tow(s)?"The train keeps this road. Enemy warbands can raid it anywhere along the way. A blocked road or missing recipient delays delivery. Recall an intact train for 1 AP to recover its RP.":
           "A blockade, hostile troops or a missing ship will delay arrival. The convoy retries at the start of each turn. Recall it for 1 AP to refund the RP."),
         "Dispatch · 1 AP",v=>applyOrder(order(v)));
-      preview(form(),v=>[msg("Arrival at the start of your turn in round "+(s.round+s.operations.delay)+". Available now · "+player(s,s.turn).rp+" RP."),S.error(s,order(v))]);
+      preview(form(),v=>{
+        const a=order(v),path=tow(s)?L.route(s,a.world,s.turn):[];
+        return [(path.length?help("Supply road · "+road(s,path)):"")+
+          msg("Arrival at the start of your turn in round "+(s.round+s.operations.delay)+". Available now · "+player(s,s.turn).rp+" RP."),S.error(s,a)];
+      });
     }
     function transfer(s,key){
       const r=s.relics.find(x=>x.id===key),origin=unit(s,r.unit);
@@ -224,6 +235,7 @@ const CampaignOperations=(()=>{
         .map(([k,v])=>card(s,k,v.name,"",msg(v.description))).join("");
       if(tow(s))return '<h3>Campaign operations</h3>'+
         msg("Keep a chain of friendly provinces open from home. Enemy troops or warbands can cut the road, closing landmarks and delaying supply trains. You can still rally at home.")+
+        msg("Trains follow a fixed road. A warband with troops on the road can raid once per turn for 1 AP. The earliest train is hit on a D6 roll of 4+, or 5+ if an enemy warband is present. A hit destroys the wagons and sends the regiment back to reserve. Its owner loses the RP spent dispatching it.")+
         msg("You begin with "+s.operations.start+" reinforcement points (RP). Each later turn brings "+s.operations.income+" RP plus income from muster halls. You keep unspent points.")+
         msg("Set aside reserves under Deploy. In Reinforcements, spend 1 AP to send a reserve or wiped regiment to a secure settlement or a warband there. Supply trains take "+s.operations.delay+" round"+(s.operations.delay===1?"":"s")+". A delayed train tries again next turn. Recall it for 1 AP to recover the RP.")+
         msg("Replace losses for 1 RP per 50 points of missing strength, rounded up. Rally a warband for 1 RP per point of cohesion restored. Either order also costs 1 AP.")+

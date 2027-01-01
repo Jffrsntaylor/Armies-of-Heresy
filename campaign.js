@@ -153,7 +153,7 @@ const Campaign=(()=>{
       for(const u of candidate.units.filter(u=>u.player===p.id)){
         if(![u.battles??0,u.wins??0].every(v=>Number.isSafeInteger(v)&&v>=0&&v<=10000))fail("Invalid service record.");
         const entry=available.get(u.source);
-        if(!entry||entry.max!==u.max||entry.report.cost!==u.points||!Battle.validDamage(entry,u.damage,u.remaining))
+        if(!entry||entry.max!==u.max||entry.report.cost!==u.points||!Battle.validDamage(entry,u.damage,u.remaining+(u.stragglers||0)))
           fail("Unit data does not match the campaign roster.");
         available.delete(u.source);
       }
@@ -730,7 +730,7 @@ const Campaign=(()=>{
       <div id="cp-console">
         <div id="cp-tabs"></div><div id="cp-panel" class="scroll cp-content"></div><div id="cp-foot"></div>
       </div></div>`;
-    map=(realm()?CampaignRealm:CampaignMap).mount($("#cp-chart canvas"),key=>selectWorld(key));
+    map=(realm()?CampaignRealm:CampaignMap).mount($("#cp-chart canvas"),selectPiece);
     session(true);paint(true);
     $("#cp-head button").focus({preventScroll:true});
     if(localBoard&&!encounter)handoff();
@@ -859,16 +859,67 @@ const Campaign=(()=>{
         </article>`;
       }).join("")}</section>`;
   }
+  // Derive the piece from the purchased profile, so renaming the unit
+  // doesn't change its badge. Never save catalogue data inside a campaign.
+  const tokenKinds=new WeakMap();
+  function tokenKind(entry){
+    const type=entry.report.profiles.map(p=>p.stats?.["Troop Type"]||p.stats?.["Unit Type"]||"").join(" ");
+    if(/^(Characters?|HQ|Command|Primarch|Warlord)$/i.test(entry.group))return "commander";
+    if(/flyer|flying|jump infantry|jet pack/i.test(type))return "flying";
+    if(/artillery|war machine/i.test(type))return "artillery";
+    if(/cavalry|chariot|bike/i.test(type))return "cavalry";
+    if(/monster|monstrous|behemoth/i.test(type))return "monster";
+    if(entry.vehicle||/dreadnought|vehicle|tank|walker/i.test(type))return "armour";
+    return "infantry";
+  }
+  function piece(u){
+    const p=player(u.player);
+    let kinds=tokenKinds.get(p.roster);
+    if(!kinds){
+      const cards=BattleUnits.build(db,structuredClone(p.roster));
+      kinds=new Map(cards.map(e=>[e.id,tokenKind(e)]));
+      tokenKinds.set(p.roster,kinds);
+    }
+    return {id:u.id,name:u.name,kind:kinds.get(u.source)||"infantry",color:p.color,remaining:u.remaining,max:u.max};
+  }
+  let pieces=new Map();
+  function tokenList(id,expanded=false){
+    const list=pieces.get(id)||[];
+    if(!list.length)return "";
+    return `<div class="cp-token-list${expanded?" cp-token-stack":""}">${list.map(t=>{
+      const u=squad(t.id),where=u.fleet?fleet(u.fleet).name:label("Garrison","Surface");
+      const desc=player(u.player).name+" · "+where+" · "+t.name+" · "+t.remaining+"/"+t.max;
+      return `<button type="button" class="cp-unit cp-piece" data-cp="inspect" data-v="${esc(t.id)}" style="--team:${t.color}" title="${esc(desc)}" aria-label="${esc(desc)}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" fill-rule="evenodd" d="${CampaignPieces.path(t.kind,realm())}"/></svg>
+        <span><b>${esc(t.name)}</b><small>${expanded?esc(player(u.player).name)+" · ":""}${esc(where)}</small></span>
+        <strong>${t.remaining}/${t.max}</strong></button>`;
+    }).join("")}</div>`;
+  }
+  function selectPiece(id,token){
+    if(!token||plot||draft||lobby())return selectWorld(id);
+    if(box.open||!inSight(id)||resolving)return;
+    const list=pieces.get(id);
+    if(!list?.length)return;
+    selectWorld(id);
+    if(token==="stack")prompt(world(id).name,flag(list.length+label(" regiments"," units"),"shield")+tokenList(id,true));
+    else if(list.some(t=>t.id===token))inspect(squad(token));
+  }
   function updateMap(){
     const hidden=concealed(),seat=hidden?live.info().seat:-1;
     const own=s.players[seat]?.id,visible=x=>!hidden||x.player===own;
     const troops=s.units.filter(u=>visible(u)&&!u.omitted&&!u.reserve&&u.remaining);
+    pieces=new Map(s.worlds.map(w=>[w.id,[]]));
+    if(!plot&&!draft&&!lobby())for(const u of troops){
+      const id=located(u);
+      if(inSight(id)&&(!u.fleet||fleet(u.fleet)?.hull))pieces.get(id).push(piece(u));
+    }
     const zones=deploying&&lobby()&&live.info().seat>=0?CampaignMuster.allowed(s,live.info().seat).map(w=>w.id):[];
     const destinations=plot?S.neighbors(s,selected):zones;
     const roads=new Map(realm()&&plot?destinations.map(id=>[id,T.march(s,world(id)).cost]):[]);
     map.update({seed:s.seed,star:s.star,selected,links:s.links,destinations,worlds:s.worlds.map(w=>({
       ...w,game:s.game,...(hidden?{site:w.site,relic:s.relics?.some(r=>r.world===w.id)}:ops.mapMeta(s,w)),fog:!inSight(w.id),color:player(w.owner)?.color||null,
       lastSeen:lastContact(w.id),scan:scanAt(w.id),
+      tokens:pieces.get(w.id),
       marchCost:roads.get(w.id)??null,affordable:roads.get(w.id)<=s.ap,
       ambush:realm()&&!hidden&&!!T.waiting(s,w.id),
       garrisons:s.players.map(p=>({color:p.color,units:troops.filter(u=>u.world===w.id&&u.player===p.id).length})).filter(x=>x.units),
@@ -1192,6 +1243,18 @@ const Campaign=(()=>{
       ${reason?`<small>${reason}${s.actions===1?" · 1 AP campaign limit":""}</small>`:""}
       ${T.effects(w.type)}${s.star==="red"?" Autumn adds +1 to Flank.":""}</div>`;
   }
+  function supplyWarning(id){
+    if(!realm()||!s.attrition||s.winner||fogged()&&s.viewer!==s.turn)return "";
+    const p=s.viewer||s.turn;
+    const rows=S.attrition(s,p).filter(r=>!id||r.world===id);
+    if(!rows.length)return "";
+    const lost=rows.reduce((total,row)=>total+row.loss,0);
+    const info=id?"Restore the supply road or return home before your turn ends.":
+      "These losses apply now, before any change of season. The last model always survives.";
+    return `<section class="cp-attrition"><b>${T.seasons[s.star]} attrition · −${lost} model${lost===1?"":"s"}</b>
+      ${id?"":rows.map(r=>`<div><span>${esc(world(r.world).name)} · ${esc(squad(r.unit).name)}</span><strong>−${r.loss}</strong></div>`).join("")}
+      <small>${info}</small></section>`;
+  }
   function ordersView(){
     if(plot)return destinations(fleet(plot));
     const w=world(selected),p=player(s.turn);
@@ -1211,7 +1274,8 @@ const Campaign=(()=>{
         <div>${label("Settlement","Surface")} <strong>${team(player(w.owner))}${w.defence?" · +"+w.defence+" defence":""}</strong></div>
         <div>${label("Field","Orbit")} <strong>${orbitLabel(w.id)}</strong></div>
         ${!seen?"":`<div>${fogged()?"Your supply":"Supply"} <strong>${supplied?"Connected":player(s.viewer||p.id).home===w.id?"Home reserves":"Out of supply"}</strong></div>`}</div>`;
-    if(realm())html+=terrainPanel(w);
+    if(realm())html+=terrainPanel(w)+supplyWarning(w.id);
+    if(seen)html+=tokenList(w.id);
     if(!seen){
       const history=contactReports(sightings().filter(r=>!r.cleared&&r.world===w.id));
       const scan=scanAt(w.id),withinRange=!readOnly&&launchers(w.id).length>0;
@@ -1250,6 +1314,11 @@ const Campaign=(()=>{
           if(cargo.length)actions.push(button("land",label("Deploy troops","Land troops"),"down",f.id,enemies.length?"":"primary",!available||enemies.length));
           if(local.length)actions.push(button("embark",label("Join warband","Embark"),"up",f.id,"",!available||enemies.length));
           actions.push(button("move",label("March","Move"),forceIcon(),f.id,"",!available));
+          if(S.trains(s,w.id,p.id)){
+            const reason=S.error(s,{type:"raid-train",fleet:f.id});
+            actions.push(button("raid-train",f.raided?"Train raid attempted":"Raid supply train · 1 AP","swords",f.id,"",reason));
+            if(!cargo.length&&!f.raided)actions.push(msg("Attach a regiment to raid a supply train."));
+          }
           if(realm()&&w.type==="garden"&&!T.waiting(s,w.id)&&!enemies.length){
             if(cargo.length)actions.push(button("ambush","Lay ambush · 1 AP","eye",f.id,"cp-recon",!available));
             else actions.push(msg("Attach a regiment to lay an ambush."));
@@ -1357,6 +1426,8 @@ const Campaign=(()=>{
       msg("Clear enemy warbands from the field to move regiments between a warband and the settlement. Deploy troops for 1 AP to claim an undefended settlement. Use Join warband to march out again.")+
       msg("Against a garrison, choose Fight to play a tabletop battle or enter both scores. Holding the field adds "+s.bonus+" VP. The owner adds the settlement’s defence. A wiped force loses regardless of score. A draw leaves both sides in place.")+
       "<h3>3 · Rally and resupply</h3>"+
+      msg(s.attrition?"At the end of your turn, each cut-off regiment in a settlement or warband loses 1 model, or 2 in winter. The last model survives. Your home province is safe. Reopen a friendly road home or pull back before ending the turn.":"Supply attrition is off because losses do not carry between battles.")+
+      msg("Tap a coloured unit token to see strength, location and equipment. Tap a stack to choose a regiment.")+
       msg("Rally a warband or replace losses at home or along a clear road through friendly provinces. "+
         (s.operations?"Use Reinforcements to call up reserves and replace fallen regiments.":"Restore fallen regiments at home under Units."))+
       M.rules(s)+ops.rules(s)+calendar()+
@@ -1471,7 +1542,10 @@ const Campaign=(()=>{
     box.close();paint(true);
     if(a.type==="move"&&inSight(from))map.travel?.(from,a.to,player(s.turn).color);
     const text=s.log.at(-1)?.text||"Order complete.";
-    if(a.type==="move"&&s.log.at(-1)?.ambushResult==="hit"){
+    if(a.type==="raid-train"){
+      prompt("Supply train raid",flag(fleet(a.fleet).name,"swords")+help(text)+
+        msg(s.ap+" AP left.")+button("dismiss","Return to orders","back","",primary));
+    }else if(a.type==="move"&&s.log.at(-1)?.ambushResult==="hit"){
       map.focus(selected);
       prompt("Woodland ambush",flag(world(a.to).name,"swords")+help(text)+
         msg(s.ap+" AP left.")+button("dismiss","Return to map","back","",primary));
@@ -1778,6 +1852,16 @@ const Campaign=(()=>{
       case "probe":planProbe(key);break;
       case "probe-here":planProbe(null,key);break;
       case "calendar":prompt("Seasons & terrain",calendar());break;
+      case "raid-train":{
+        requireTurn();
+        const f=fleet(key),target=L.raidThreshold(s,f);
+        prompt("Raid a supply train?",flag(f.name+" · "+world(f.world).name,"swords")+
+          help("Roll "+target+"+ on a D6 to destroy the wagons."+
+            (target===5?" Enemy warbands guard this road.":" There is no enemy escort here."))+
+          msg("Target the first enemy train due to arrive. A successful raid sends its regiment back to reserve without refunding the RP. Each warband can try once per turn."),
+          "Raid train · 1 AP",()=>applyOrder({type:"raid-train",fleet:f.id}));
+        break;
+      }
       case "ambush":
         prompt("Lay a woodland ambush?",flag(fleet(key).name,"eye")+
           help("The first enemy to march into "+world(fleet(key).world).name+" loses 1 cohesion.")+
@@ -1803,6 +1887,7 @@ const Campaign=(()=>{
         const after=s.players[(s.players.indexOf(player(s.turn))+1)%s.players.length];
         prompt(last?"Complete round "+s.round+"?":"Pass command?",
           flag(player(s.turn).name,"flag")+msg(s.ap+label(" unused AP will expire."," unused orders will expire."))+
+          supplyWarning()+
           (last&&T.forecast(s)?.round===s.round+1?help("Next round · "+T.weather[T.forecast(s).star]):"")+
           (last&&!conquest()?M.objective(s):
             (last?s.players.filter(p=>!fogged()||p.id===s.viewer).map(p=>`<div class="cp-line"><b>${team(p)}</b><strong>+${S.income(s,p.id)} VP</strong></div>`).join(""):"")+

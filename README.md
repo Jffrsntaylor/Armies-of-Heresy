@@ -60,6 +60,8 @@ The appendix uses catalogue descriptions and labelled play summaries. It leaves 
 
 Open **Campaign** beside the game tabs. Choose [40K fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow). Campaigns use original house rules for 2–4 players. Tabletop battles use the game you selected. All players in a campaign use the same edition.
 
+On all three maps, tap a **unit token** for its strength, orders of battle and equipment. The colour identifies its commander. A numbered stack opens a list of the units there. Zoom in to spread out tokens or use the same badges under **Orders**. The map shows living units in garrisons and with active fleets or warbands. Reserves, units in transit and forces hidden by fog stay off the map.
+
 The setup screen lets you choose a game, start a campaign, paste an invitation or import a campaign file. **Your campaigns** shows all three editions saved in this browser. Choose **Resume** for a local game or **Rejoin** for a shared room. Use **Continue setup** to recover an unfinished setup in this tab.
 
 ### The Old World
@@ -96,7 +98,19 @@ A march crosses one road. **March** shows the price on the map before you move. 
 
 Defeat rival warbands in a **Field battle** to open the way into the settlement. Charge beats Shield wall, Shield wall beats Flank and Flank beats Charge. A broken warband returns home to rally. **Deploy troops** captures an undefended settlement. Against a garrison, use **Fight** for a settlement battle. Holding the field grants support and allows a siege bombardment.
 
-Supply trains carry reserves along friendly roads. Muster halls add RP, smithies reduce costs, keeps protect settlements and watchtowers aid field battles. A holy standard grants +1 Leadership on morale checks when its bearer takes part.
+Muster halls add RP, smithies reduce costs, keeps protect settlements and watchtowers aid field battles. A holy standard grants +1 Leadership on morale checks when its bearer takes part.
+
+#### Supply roads, attrition and raids
+
+With **Carry losses between battles** on, cut-off regiments in settlements and warbands lose **1 model at the end of their commander's turn, or 2 in winter**. The final model survives. The current season applies before the round changes. Home, reserves, routed warbands and troops in transit are safe. The end-turn confirmation shows exactly who will lose models. This rule also works with campaign operations off.
+
+Keep a chain of friendly provinces free of enemy warbands and garrisons all the way home, including both ends. If a road is blocked, clear it, open a different route or pull back before ending the turn. Once reconnected, restore losses under **Reinforcements**.
+
+With **Campaign operations** enabled, a supply train follows the shortest open road shown at dispatch. If the road closes, the train waits. Reopen it or recall the train and dispatch it on a new route. Older trains without a recorded road can use any clear path and can be raided only at the destination.
+
+* Bring a warband with an attached regiment to any province on an enemy train's route. Use **Raid supply train** for 1 AP. Each warband can try once per turn. The train due first is the target.
+* A raid succeeds on **4+** on a D6, or **5+** if an opposing warband is there. A successful raid destroys the wagons. The sender loses the RP and can dispatch the regiment again. A failed raid leaves the train intact.
+* Under fog of war, direct sight reveals only the number of enemy trains passing through that province. Scouts cannot track trains. Only the raider and the train owner receive the roll. Cargo and route details stay with the owner.
 
 With **Fog of war** on, select a neighbouring province and **Send scouts** for 1 AP. A single automatic D6 roll of 5+ lets enemy patrols intercept your riders. Previous sightings keep their original dates. Successful reports are private.
 
@@ -286,9 +300,9 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 ## Checks
 
-Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs tests/campaign-muster.cjs tests/campaign-fog.cjs tests/campaign-terrain.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
+Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs tests/campaign-muster.cjs tests/campaign-fog.cjs tests/campaign-terrain.cjs tests/campaign-supply.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
 
-Use `node tests/realm.cjs` to check Old World setup, field battles, raids, mounted scouts and mobile controls. Run `node tests/realm-weather.cjs` for seasons, terrain, ambushes and patrols. Use `node tests/operations-browser.cjs` to play The Siege of Greyford and The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
+Use `node tests/realm.cjs` to check Old World setup, field battles, raids, mounted scouts and mobile controls. Run `node tests/realm-weather.cjs` for seasons, terrain, ambushes and patrols. Run `node tests/supply-browser.cjs` for token taps, winter losses and private supply train raids. Use `node tests/operations-browser.cjs` to play The Siege of Greyford and The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
 
 Use Node 24 to run `node --test tests/rooms.cjs` against an in-memory database. With Playwright and Chrome, run `node tests/modes-browser.cjs` for shipboard missions and defence, then `node tests/campaign-launch.cjs` after a public build to check offline upgrades. Run `node tests/fog.cjs --local` for offline handoff. The optional `node tests/lobby.cjs` checks joining, roster privacy, points limits, starting zones, hidden orders, concurrent deployments, readiness and handoff. Add `--fog` to the lobby test to check independent roster uploads and disjoint deployment areas. `node tests/live.cjs` checks shared play. `node tests/four-commanders.cjs` deploys four players simultaneously in Heresy and The Old World. `node tests/fog.cjs` checks three independent fog views and `node tests/fog-boarding.cjs` checks battle recovery and a covered seat. Run `node tests/probe.cjs` for private reconnaissance in a live room or add `--local` to check offline play. Live tests use temporary rooms on the deployed service, isolated browser profiles and synthetic armies.
 

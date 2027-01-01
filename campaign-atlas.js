@@ -72,7 +72,7 @@ const CampaignAtlas=(()=>{
     if(w.relic===true)marks.push({key:"relic",color:"#ffd16e",text:"Holy relic present"});
     if(w.strike)marks.push({key:"strike",color:"#ff8c71",text:tow?"Siege bombardment active":"Orbital strike active"});
     if(w.convoys)marks.push({key:"convoy",color:"#88d6ff",n:w.convoys,
-      text:w.convoys+(tow?" inbound supply train":" inbound convoy")+(w.convoys===1?"":"s")});
+      text:w.convoys+(tow?(w.through?" supply train":" inbound supply train"):" inbound convoy")+(w.convoys===1?"":"s")});
     return marks;
   }
 

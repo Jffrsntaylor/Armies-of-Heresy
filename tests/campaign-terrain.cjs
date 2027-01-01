@@ -237,12 +237,12 @@ test("Only one trap per province. Friendly marches leave it intact and only the 
   assert.equal(warband(s).ambush,true);
   assert.equal(warband(s,"p0f1").hull,4);
   blocked(s,hide());blocked(s,hide("p0f1"));
-  const next=play(s,end,arrive);
+  const afterSupply=play(s,end),next=play(afterSupply,arrive);
   assert.equal(ownsAmbush(warband(next)),false);
   assert.equal(warband(next,"p1f0").hull,3);
   assert.equal(warband(next,"p1f0").world,"w1");
   assert.equal(next.ap,next.actions-1);
-  assert.deepEqual(next.units,s.units);
+  assert.deepEqual(next.units,afterSupply.units);
   assert.match(journal(next),/ambush.*1 cohesion/i);
   const again=play(next,march("w1","p1f1"));
   assert.equal(warband(again,"p1f1").hull,4);

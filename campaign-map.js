@@ -1,5 +1,214 @@
 "use strict";
 
+// Shared by the planetary chart and the realm atlas. The etched faces are
+// also used on the corresponding accessible unit buttons under Orders.
+const CampaignPieces=(()=>{
+  const common={
+    cavalry:"M4 22V19L7 17Q12 14 11 10L9 12L5 14L2 11L8 4V1L12 3L14 1L15 4Q22 7 21 17L18 14L20 19V22ZM8 7L7 9L10 8V7ZM15 7Q17 10 15 16L18 17Q18 10 15 7",
+    commander:"M2 6L8 11L12 2L16 11L22 6L19 17H5ZM5 19H19V22H5ZM10 13L12 15L14 13L12 10Z",
+    monster:"M1 2L7 7L10 5L12 1L14 5L17 7L23 2L21 10L19 12V16L16 17L15 22H9L8 17L5 16V12L3 10ZM6 10L8 14H11L10 12ZM18 10L16 14H13L14 12ZM12 15L10 18H14Z"
+  };
+  const realm={
+    infantry:"M2 9V5L12 1L22 5V9Q22 18 12 23Q2 18 2 9ZM11 5V9H6V12H11V19H13V12H18V9H13V5Z",
+    artillery:"M2 10L4 9L3 7L19 2L21 1L23 7L20 7L12 11L17 15H22V18H15A6 6 0 1 1 6 10L3 12ZM5 16A3 3 0 1 0 11 16A3 3 0 1 0 5 16",
+    armour:"M3 7L4 4L12 1L20 4L21 7L19 10V18L13 22V10L19 7V6L12 7L5 6V7L11 10V22L5 18V10ZM7 12V16L9 17V13ZM17 12L15 13V17L17 16Z",
+    flying:"M1 2Q8 3 12 10Q16 3 23 2L21 8L17 10L21 10L18 14L14 15L13 17L16 22L12 21L8 22L11 17L10 15L6 14L3 10L7 10L3 8Z"
+  };
+  const space={
+    infantry:"M3 10Q3 1 12 1Q21 1 21 10L23 11V16L19 20L15 16H9L5 20L1 16V11ZM5 9L6 12L11 13L10 10ZM19 9L14 10L13 13L18 12ZM10 18H14L17 22H7Z",
+    artillery:"M11 1H13V5A7.1 7.1 0 0 1 19 11H23V13H19A7.1 7.1 0 0 1 13 19V23H11V19A7.1 7.1 0 0 1 5 13H1V11H5A7.1 7.1 0 0 1 11 5ZM7 12A5 5 0 1 0 17 12A5 5 0 1 0 7 12ZM10 12A2 2 0 1 0 14 12A2 2 0 1 0 10 12Z",
+    armour:"M1 7H5V22H1ZM19 7H23V22H19ZM7 9H10V1H14V9H17V21H7ZM10 13V17H14V13Z",
+    flying:"M12 1L15 7V10L23 16V19L14 16L16 21L12 20L8 21L10 16L1 19V16L9 10V7Z"
+  };
+  function path(kind,medieval=false){
+    const set=medieval?realm:space;
+    return Object.hasOwn(common,kind)?common[kind]:Object.hasOwn(set,kind)?set[kind]:set.infantry;
+  }
+  const dies=new Map();
+  function piece(c,t,r,medieval,hot){
+    c.save();c.translate(t.x,t.y);c.scale(r/20,r/20);
+    const rim=medieval?"#573316":"#15101a",gold=medieval?"#ffe2a0":"#ebd4a1";
+    function disc(radius,y,fill,edge,width=1){
+      c.beginPath();
+      if(medieval)c.arc(0,y,radius,0,Math.PI*2);
+      else for(let i=0;i<8;i++){
+        const a=(i+.5)*Math.PI/4;
+        c.lineTo(Math.cos(a)*radius*1.06,y+Math.sin(a)*radius*1.06);
+      }
+      c.closePath();c.fillStyle=fill;c.fill();
+      if(edge){c.lineWidth=width;c.strokeStyle=edge;c.stroke();}
+    }
+    c.lineJoin="round";
+    const metal=c.createLinearGradient(-10,-17,10,17);
+    metal.addColorStop(0,"#fff2c3");metal.addColorStop(.36,"#b58346");
+    metal.addColorStop(.67,"#fff3cc");metal.addColorStop(1,"#7b4b29");
+    // Bevel and the visible edges of the pieces in a stack.
+    disc(20,3,"#170d0a77");
+    if(t.stack){
+      disc(20,2,t.back||"#9d7145","#211510",1.45);
+      c.translate(0,-1.5);
+    }
+    disc(20,1.8,"#624124","#211510",1.55);
+    disc(20,0,hot?"#fff4a4":metal,hot?"#ffffdd":"#301d12",1.4);
+    disc(17.4,0,t.color||"#aa9169",rim,1.1);
+    const patina=c.createLinearGradient(-3,-17,4,17);
+    patina.addColorStop(0,"#fff9c34a");patina.addColorStop(.35,"#12090708");patina.addColorStop(1,"#12090757");
+    disc(17.2,0,patina);
+    disc(13.2,0,"#120c0c83",hot?"#fff":"#211720bf",1.15);
+    if(t.stack){
+      c.font="800 "+(t.stack>=100?14:19)+"px Source, sans-serif";
+      c.fillStyle="#fff6d6";c.strokeStyle="#24180f";c.lineWidth=3;
+      c.textAlign="center";c.textBaseline="middle";
+      const n=(t.more?"+":"")+t.stack;
+      c.strokeText(n,0,1,25);c.fillText(n,0,1,25);
+    }else{
+      const d=path(t.kind,medieval);
+      if(!dies.has(d))dies.set(d,new Path2D(d));
+      const die=dies.get(d);
+      c.save();c.translate(-12,-12);
+      c.strokeStyle="#211711";c.lineWidth=2.15;c.stroke(die);
+      c.fillStyle=hot?"#fff":"#fff1ce";c.fill(die,"evenodd");c.restore();
+    }
+    // A broken red edge denotes a depleted unit. Exact strength is on
+    // the hover title and in the inspection panel.
+    if(!t.stack&&t.remaining<t.max){
+      c.beginPath();c.arc(0,0,15.3,.72,2.42);c.strokeStyle="#3c0c0b";c.lineWidth=4;c.stroke();
+      c.strokeStyle="#ff7656";c.lineWidth=2.4;c.stroke();
+    }
+    for(const x of [-15.3,15.3]){
+      c.beginPath();c.arc(x,0,1.2,0,Math.PI*2);
+      c.fillStyle=gold;c.fill();
+    }
+    c.restore();
+  }
+  const clip=(v,a,b)=>Math.max(a,Math.min(v,b));
+  const touches=(a,b)=>a.x<=b.x+b.w&&b.x<=a.x+a.w&&a.y<=b.y+b.h&&b.y<=a.y+a.h;
+  // Find a small formation beside the label or settlement. The numbered
+  // last piece represents the remainder, and opens the entire roster.
+  function formation(p,slots,diameter,scene){
+    const {w,h,blocked,art}=scene;
+    const {x,y,r}=p;
+    let best;
+    function tryBox(left,top,cols,rows,n){
+      const bw=cols*diameter,bh=rows*diameter+3;
+      if(bw>w-10||bh>h-10)return;
+      const b={x:clip(Math.round(left),5,w-bw-5),y:clip(Math.round(top),5,h-bh-5),w:bw,h:bh};
+      if(blocked.some(a=>touches(a,b)))return;
+      const distance=Math.hypot(x-clip(x,b.x,b.x+bw),y-clip(y,b.y,b.y+bh));
+      let cost=distance+Math.hypot(x-b.x-bw/2,y-b.y-bh/2)*.35+
+        Math.abs(b.x-left)*.25+Math.abs(b.y-top)*.25+rows*3+(slots-n)*diameter*.95;
+      if(scene.dense)cost+=Math.max(0,distance-25)*3;
+      if(best&&best.cost<=cost)return;
+      for(const a of art){
+        const d=Math.hypot(a.x-clip(a.x,b.x,b.x+bw),a.y-clip(a.y,b.y,b.y+bh));
+        if(d<a.r)cost+=(a.r-d)*(a===p?6:12);
+        if(a!==p&&d<distance-8)cost+=(distance-d)*1.9;
+      }
+      if(!best||best.cost>cost)best={...b,n,cost,cols};
+    }
+    for(let n=slots;n>=1;n--){
+      if(best&&best.cost<(slots-n)*diameter*.95)break;
+      for(const cols of new Set([n,Math.ceil(n/2),...(n<5?[1]:[])])){
+        const rows=Math.ceil(n/cols),bw=cols*diameter,bh=rows*diameter+3;
+        const gap=r+4;
+        for(const q of [p.label,{x:x-gap,y:y-gap,w:2*gap,h:2*gap}]){
+          if(!q)continue;
+          const cx=q.x+(q.w-bw)/2,cy=q.y+(q.h-bh)/2;
+          for(const xx of [cx,q.x,q.x+q.w-bw]){
+            tryBox(xx,q.y-bh-3,cols,rows,n);
+            tryBox(xx,q.y+q.h+3,cols,rows,n);
+          }
+          for(const yy of [cy,q.y,q.y+q.h-bh]){
+            tryBox(q.x-bw-3,yy,cols,rows,n);
+            tryBox(q.x+q.w+3,yy,cols,rows,n);
+          }
+        }
+      }
+    }
+    // Where nearby labels leave only a diagonal gap, try a single stack
+    // along their free edges before intruding on the underlying artwork.
+    if(!best||best.cost>diameter*(slots+1)){
+      const reach=r+diameter*2.5;
+      const xx=[x-diameter/2],yy=[y-diameter/2];
+      for(const b of blocked){
+        if(b.x>x+reach||b.x+b.w<x-reach||b.y>y+reach||b.y+b.h<y-reach)continue;
+        xx.push(b.x-diameter-2,b.x+b.w+2);yy.push(b.y-diameter-5,b.y+b.h+2);
+      }
+      for(const l of xx)for(const t of yy)tryBox(l,t,1,1,1);
+    }
+    return best;
+  }
+  function occupiedAt(points,w,h){
+    return points.filter(p=>!p.body.fog&&p.body.tokens?.length&&p.x>=0&&p.x<=w&&p.y>=0&&p.y<=h);
+  }
+  function draw(c,points,w,h,selected,hover,ornament,medieval=false){
+    const occupied=occupiedAt(points,w,h);
+    if(!occupied.length)return [];
+    const small=w<610||h<410,tight=small&&occupied.length>4,dense=compact(points,w,h);
+    const size=dense&&w*h<103000?27:tight?30:small?36:clip(Math.round(Math.min(w,h)/15),40,52);
+    const blocked=[{x:0,y:h-62,w:186,h:62}],art=ornament.r?[ornament]:[],pieces=[];
+    for(const p of points){
+      if(p.label)blocked.push(p.label);
+      art.push({id:p.body.id,label:p.label,x:p.x,y:p.y-(medieval?p.scale*12:0),r:medieval?p.scale*35:p.r+5});
+    }
+    const scene={w,h,blocked,art,dense};
+    occupied.sort((a,b)=>Number(b.body.id===selected)-Number(a.body.id===selected)||a.body.tokens.length-b.body.tokens.length);
+    c.save();
+    // Keep the connecting strokes off the text at every viewing angle.
+    c.beginPath();c.rect(0,0,w,h);
+    for(const b of blocked)c.rect(b.x,b.y,b.w,b.h);
+    c.clip("evenodd");
+    for(const {body} of occupied){
+      const anchor=art.find(a=>a.id===body.id);
+      const {tokens,id}=body,active=selected===id;
+      const slots=Math.min(tokens.length,dense&&size<30?1:tight?active?3:1:small?active?5:3:active?8:5);
+      let diameter=size,box=formation(anchor,slots,diameter,scene);
+      if(!box||dense&&box.cost>145){
+        const nearer=formation(anchor,1,24,scene);
+        if(nearer&&(!box||nearer.cost<box.cost-65)){diameter=24;box=nearer;}
+      }
+      if(!box)continue;
+      blocked.push(box);
+      // A fine leader ties a displaced stack to its location on a phone.
+      const bx=clip(anchor.x,box.x+diameter/2,box.x+box.w-diameter/2);
+      const by=clip(anchor.y,box.y+diameter/2,box.y+box.h-diameter/2);
+      const dx=bx-anchor.x,dy=by-anchor.y,d=Math.hypot(dx,dy);
+      if(d>anchor.r+diameter*.5+3){
+        c.beginPath();c.moveTo(anchor.x+dx*anchor.r/d,anchor.y+dy*anchor.r/d);c.lineTo(bx,by);
+        c.lineWidth=2.8;c.strokeStyle="#231712be";c.stroke();
+        c.lineWidth=1.4;c.strokeStyle="#f4dc9b";c.stroke();
+      }
+      const {x,y,cols,n}=box;
+      for(let i=0;i<n;i++){
+        const t=tokens[i],stack=i===n-1&&tokens.length>n?tokens.length-i:0;
+        const back=stack?tokens.slice(i+1).find(a=>a.color!==t.color)?.color:null;
+        const token=stack?"stack":t.id;
+        const title=stack?body.name+" · View all "+tokens.length+(medieval?" regiments":" units"):
+          t.name+" · "+t.kind+" · "+t.remaining+"/"+t.max+"\n"+body.name;
+        pieces.push({...t,stack,back,title,id,token,more:i>0,r:diameter/2-1.5,
+          x:x+(i%cols+.5)*diameter,y:y+(Math.floor(i/cols)+.5)*diameter+1});
+      }
+    }
+    c.restore();
+    for(const t of pieces)piece(c,t,t.r,medieval,hover?.id===t.id&&hover.token===t.token);
+    return pieces;
+  }
+  function hit(pieces,{x,y},padded=false){
+    let nearest,dist=Infinity;
+    for(const t of pieces){
+      const d=Math.hypot(t.x-x,t.y-y);
+      if(d<dist&&d<Math.max(padded?21:0,t.r+1.5)){nearest=t;dist=d;}
+    }
+    return nearest;
+  }
+  // Use the stack's count in lieu of the duplicate force-count row in
+  // a very dense overview. Keep all other operational symbols intact.
+  function compact(points,w,h){
+    return w*h<160000&&points.length>8&&occupiedAt(points,w,h).length>4;
+  }
+  return {path,draw,hit,compact};
+})();
+
 // Perspective chart rendered entirely on the device. Planet surfaces, lighting
 // and the sky are generated from the campaign seed. No GPU, network or timer.
 const CampaignMap=(()=>{
@@ -317,6 +526,7 @@ const CampaignMap=(()=>{
   }
   function labels(ctx,points,center,sunRadius,w,h,selected,hover){
     const small=w<600||h<420,tight=small&&points.length>=9;
+    const compact=CampaignPieces.compact(points,w,h);
     const large=clamp(Math.round(Math.min(w,h)/55),14,18);
     const nameSize=tight?11:small?12:large,textSize=small?12:Math.min(16,large);
     const glyph=small?14:nameSize+3,step=glyph+(small?4:6);
@@ -331,7 +541,8 @@ const CampaignMap=(()=>{
     }
     // Reserve the selected name first. Try all four cardinal directions and
     // diagonals before abbreviating a long label or omitting a crowded one.
-    const priority=p=>p.body.id===selected?5:p.body.id===hover?4:
+    // Hover changes the ink, never the layout or the pieces beneath the mouse.
+    const priority=p=>p.body.id===selected?5:
       p.body.strike||p.body.convoys||p.body.relic===true?3:
       p.body.fleets?.length||garrisons(p.body).length?2:p.marks.some(m=>m.key==="history")?1:0;
     const ordered=points.slice().sort((a,b)=>priority(b)-priority(a)||b.z-a.z);
@@ -339,7 +550,7 @@ const CampaignMap=(()=>{
     for(const p of ordered){
       const {x,y,body}=p,active=body.id===selected,hot=active||body.id===hover;
       if(x<0||y<0||x>w||y>h)continue;
-      const badges=counters(body,active&&w>350?4:tight?2:small?3:4);
+      const badges=compact&&!active&&body.tokens?.length?[]:counters(body,active&&w>350?4:tight?2:small?3:4);
       const marks=[];
       for(const mark of p.marks){
         if(mark.key==="convoy"||mark.key==="history"||mark.key==="probe")badges.push(mark);
@@ -360,7 +571,7 @@ const CampaignMap=(()=>{
       const gap=p.r+(active?15:8),line=nameSize+5,height=line+(badges.length?textSize+5:0)+4;
       let best=null;
       const name=Array.from(body.name);
-      for(const limit of [hot?Math.min(w*.53,208):tight?68:small?96:168,54]){
+      for(const limit of [active?Math.min(w*.53,208):tight?68:small?96:168,54]){
         let title=body.name;
         while(name.length>2&&ctx.measureText(title).width>Math.max(36,limit-markWidth)){
           name.pop();title=name.join("")+"…";
@@ -377,7 +588,7 @@ const CampaignMap=(()=>{
         }
         if(best.cost<28)break;
       }
-      if(!hot&&best.cost>best.w*best.h*.85){
+      if(!active&&best.cost>best.w*best.h*.85){
         // Tight clusters can hide a label. Keep the clock on the planet
         // so the player can tap it to inspect the dated report.
         const history=badges.find(item=>item.key==="history");
@@ -453,7 +664,7 @@ const CampaignMap=(()=>{
     canvas.style.touchAction="none";canvas.style.cursor="grab";canvas.tabIndex=0;
     let w,h,dpr,model,points=[],skyImage,starfield,textures,hover,frame=0;
     let yaw,pitch,magnification,panX,panY,dragged=false,centered;
-    let flight,impact;
+    let flight,impact,pieces=[],hoverPiece;
     function travel(from,to,color){
       if(matchMedia("(prefers-reduced-motion: reduce)").matches||
         model?.worlds.some(w=>w.fog&&(w.id===from||w.id===to)))return;
@@ -473,7 +684,7 @@ const CampaignMap=(()=>{
       // Clean before both hit testing and layout. A hidden counter must not
       // change a label's size, priority, tooltip or accessible description.
       if(next.worlds.some(w=>w.fog)){
-        next={...next,worlds:next.worlds.map(w=>w.fog?{...w,ground:0,garrisons:[],fleets:[],
+        next={...next,worlds:next.worlds.map(w=>w.fog?{...w,ground:0,garrisons:[],fleets:[],tokens:[],
           strike:false,relic:false,convoys:0,active:undefined}:w)};
         if(impact&&next.worlds.some(w=>w.fog&&w.id===impact.id))impact=null;
       }
@@ -485,12 +696,14 @@ const CampaignMap=(()=>{
           impact={id:target.id,start:performance.now()};
       }
       if(model?.selected!==next.selected)centered=null;
+      pieces=[];hoverPiece=null;
       model=next;
       const current=model.worlds.find(b=>b.id===model.selected);
       const hovered=model.worlds.find(b=>b.id===hover);
       canvas.title=hovered?caption(hovered):oldTitle;
       canvas.setAttribute("aria-label",(oldLabel||"Star system. Arrow keys rotate.")+
-        " Shift and arrows pan, plus and minus zoom, Home resets."+(current?" "+caption(current):""));
+        " Shift and arrows pan, plus and minus zoom, Home resets."+(current?" "+caption(current):"")+
+        (current?.tokens?.length?"\nInspect individual units in Orders.":""));
       redraw();
     }
     function view(yaw,pitch){
@@ -610,6 +823,7 @@ const CampaignMap=(()=>{
       if(behind)light();
       for(const key of textures.keys())if(!used.has(key))textures.delete(key);
       labels(ctx,points,center,sunRadius,w,h,model.selected,hover);
+      pieces=CampaignPieces.draw(ctx,points,w,h,model.selected,hoverPiece,{x:center.x,y:center.y,r:sunRadius});
       if(impact){
         if(performance.now()-impact.start<820)redraw();else impact=null;
       }
@@ -652,7 +866,9 @@ const CampaignMap=(()=>{
     function rotate(dx,dy){
       centered=null;yaw+=dx;pitch=clamp(tilt()+pitch+dy,-1.13,1.13)-tilt();redraw();
     }
-    function hit({x,y}){
+    function hit(pos){
+      const {x,y}=pos,piece=CampaignPieces.hit(pieces,pos);
+      if(piece)return piece;
       let closest=null,distance=Infinity;
       for(let i=points.length-1;i>=0;i--){
         const p=points[i],b=p.label;
@@ -660,24 +876,28 @@ const CampaignMap=(()=>{
         const d=Math.hypot(x-p.x,y-p.y);
         if(d<Math.max(24,p.r+9)&&d<distance){closest=p.body;distance=d;}
       }
-      return closest;
+      return distance<16?closest:CampaignPieces.hit(pieces,pos,true)||closest;
     }
     function cursor(e){
       const rect=canvas.getBoundingClientRect();
       return {x:e.clientX-rect.left,y:e.clientY-rect.top};
     }
     function highlight(body){
-      if(hover===body?.id)return;
+      if(hover===body?.id&&hoverPiece?.token===body?.token&&canvas.style.cursor!=="grabbing")return;
       hover=body?.id;
+      hoverPiece=body?.token?body:null;
       // Pointer events can arrive between a sight update and the next
       // animation frame. Read current orders, never the old hit target.
       const current=model?.worlds.find(w=>w.id===hover);
-      canvas.title=current?caption(current):oldTitle;
+      canvas.title=hoverPiece?.title||(current?caption(current):oldTitle);
       canvas.style.cursor=body?"pointer":"grab";redraw();
     }
     function on(name,fn){
       canvas.addEventListener(name,fn,{signal:abort.signal,passive:false});
     }
+    // Selection runs on pointerup. Suppress the compatibility click which
+    // would otherwise land on a picker or order opened under the finger.
+    on("touchstart",e=>{if(e.cancelable)e.preventDefault();});
     on("pointerdown",e=>{
       if(!model||e.button===1)return;
       canvas.setPointerCapture(e.pointerId);
@@ -708,7 +928,7 @@ const CampaignMap=(()=>{
       canvas.style.cursor="grab";
       if(e.type!=="pointerup"||dragged||e.button!==0)return;
       const b=hit(cursor(e));
-      if(b)onSelect(b.id);
+      if(b)onSelect(b.id,b.token);
     }
     on("pointerup",release);on("pointercancel",release);on("lostpointercapture",release);
     on("pointerleave",()=>highlight(null));

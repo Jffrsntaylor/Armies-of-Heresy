@@ -246,7 +246,7 @@ const CampaignMuster=(()=>{
   function fresh(s){
     return !!s&&!s.winner&&!s.encounter&&s.round===1&&!!s.players?.[0]&&s.turn===s.players[0].id&&s.ap===s.actions&&
       !s.convoys?.length&&!s.strikes?.length&&s.players.every(p=>!p.score)&&
-      s.fleets.every(f=>!f.boardedRound&&!f.fired&&!f.ambush&&f.hull===f.max)&&
+      s.fleets.every(f=>!f.boardedRound&&!f.fired&&!f.ambush&&!f.raided&&f.hull===f.max)&&
       s.units.every(u=>!u.battles&&!u.wins&&!u.damage&&(u.reserve||u.remaining===u.max));
   }
   function validateDeployment(s){

@@ -37,6 +37,7 @@ const CampaignState=(()=>{
   }
   function supplied(s,id,p){
     if(s.intel)return s.viewer===p&&s.intel.supply.includes(id);
+    if(s.game==="tow")return L.connected(s,p).has(id);
     if(s.operations)return L.secure(s,id,p);
     const start=player(s,p)?.home;
     return !!start&&reachable(s,start,w=>world(s,w).owner===p&&!blocked(s,w,p)).has(id);
@@ -79,7 +80,7 @@ const CampaignState=(()=>{
       H.initialize(s);
     }
     validate(s);
-    check(!s.fleets.some(f=>f.ambush),"Lay ambushes after deployment.");
+    check(!s.fleets.some(f=>f.ambush||f.raided)&&!s.units.some(u=>u.stragglers),"Ambushes, train raids and supply losses begin after deployment.");
     for(const p of s.players){
       const reason=zoneProblem(s,p);
       check(!reason,p.name+" · "+reason);
@@ -177,6 +178,8 @@ const CampaignState=(()=>{
       if(f.boardedRound!==undefined)check(between(f.boardedRound,1,s.round),fantasy?"Invalid camp raid date.":"Invalid boarding action date.");
       if(f.ambush!==undefined)check(f.ambush===true&&(!view||s.viewer===f.player)&&
         T.waiting(s,f.world)===f&&T.canHide(s,f),"Invalid woodland ambush.");
+      if(f.raided!==undefined)check(fantasy&&s.operations&&f.raided===true&&f.player===s.turn&&
+        (!view||s.viewer===f.player),"Invalid supply train raid.");
     }
     for(const u of s.units){
       check(players.has(u.player)&&string(u.source,2048)&&Number.isFinite(u.points)&&
@@ -186,6 +189,8 @@ const CampaignState=(()=>{
         u.name+(fantasy?" must be in a settlement or with a friendly warband.":" must be on one world or aboard a friendly fleet."));
       check(between(u.battles??0,0,s.round*s.players.length*s.actions)&&between(u.wins??0,0,u.battles??0),
         "Invalid service record for "+u.name+".");
+      if(u.stragglers!==undefined)check(fantasy&&s.attrition&&u.damage&&u.remaining>0&&
+        between(u.stragglers,1,u.max-u.remaining),"Invalid supply losses for "+u.name+".");
     }
     check(Array.isArray(s.log)&&s.log.every(e=>record(e)&&players.has(e.player)&&
       between(e.round,1,s.round)&&string(e.text,4096)),"Invalid campaign history.");
@@ -256,7 +261,41 @@ const CampaignState=(()=>{
       log(s,leaders.length>1?"Campaign drawn at "+high+" VP.":leaders[0].name+" wins with "+high+" VP.");
     }
   }
+  // Snapshot all losses on the current road network, before the weather
+  // or the active commander changes. Use this same list in the preview.
+  function attrition(s,p=s.turn){
+    if(s.game!=="tow"||!s.attrition||s.winner||s.intel&&s.viewer!==p)return [];
+    const home=player(s,p)?.home,byId=new Map(s.fleets.map(f=>[f.id,f]));
+    const open=L.connected(s,p);
+    const losses=[];
+    for(const u of s.units){
+      if(u.player!==p||u.remaining<2||u.reserve||u.omitted)continue;
+      const f=byId.get(u.fleet),id=u.world??f?.world;
+      if(!id||id===home||open.has(id)||f&&!f.hull)continue;
+      losses.push({unit:u.id,world:id,loss:Math.min(u.remaining-1,s.star==="blue"?2:1)});
+    }
+    return losses;
+  }
+  function loseStragglers(s){
+    const rows=attrition(s);
+    if(!rows.length)return;
+    const units=new Map(s.units.map(u=>[u.id,u])),totals=new Map();
+    for(const {unit,world,loss} of rows){
+      const u=units.get(unit);
+      u.remaining-=loss;
+      // Only the device running Battle Mode knows model wound profiles.
+      // Carry headcount losses separately from any exact wound tracks.
+      if(u.damage)u.stragglers=(u.stragglers||0)+loss;
+      totals.set(world,(totals.get(world)||0)+loss);
+    }
+    for(const [id,n] of totals)log(s,player(s,s.turn).name+" · "+T.seasons[s.star]+" supply attrition at "+
+      world(s,id).name+". Cut off from home, lost "+n+" model"+(n===1?"":"s")+".",{attrition:true});
+  }
   function endTurn(s){
+    if(s.game==="tow"){
+      loseStragglers(s);
+      for(const f of s.fleets)delete f.raided;
+    }
     if(s.operations)H.end(s);
     const index=s.players.findIndex(p=>p.id===s.turn);
     const first=index===s.players.length-1;
@@ -374,8 +413,10 @@ const CampaignState=(()=>{
         if(loss){
           casualties+=u.remaining-loss.remaining;
           if(s.attrition){
-            if(loss.damage!==undefined)u.damage=structuredClone(loss.damage);
-            else if(loss.remaining!==u.remaining)u.damage=null;
+            if(loss.damage!==undefined||loss.remaining!==u.remaining){
+              u.damage=structuredClone(loss.damage??null);
+              delete u.stragglers;
+            }
             u.remaining=loss.remaining;
           }
         }
@@ -478,7 +519,7 @@ const CampaignState=(()=>{
       if(s.operations)L.affordable(p,cost);
       return ()=>{
         const reinforcement=u.world!==null&&!u.remaining;
-        u.remaining=u.max;u.damage=null;
+        u.remaining=u.max;u.damage=null;delete u.stragglers;
         const w=world(s,id);
         if(s.operations)p.rp-=cost;
         log(s,u.name+" restored to full strength at "+w.name+(cost?" for "+cost+" RP":"")+"."+
@@ -500,6 +541,7 @@ const CampaignState=(()=>{
       };
     }
     check(f.hull>0,fantasy?"Rally this warband before giving orders.":"Repair this fleet before giving orders.");
+    if(a.type==="raid-train")return L.raid(s,f);
     if(a.type==="ambush"){
       check(fantasy&&w.type==="garden","Ambushes require woodland.");
       check(!T.waiting(s,w.id),"An ambush is already waiting here.");
@@ -573,6 +615,7 @@ const CampaignState=(()=>{
     if(next.game==="tow")for(const f of next.fleets)if(f.ambush&&!T.canHide(next,f))delete f.ambush;
     return next;
   }
-  return {create,validate,zoneProblem,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply};
+  return {create,validate,zoneProblem,neighbors,orbit,supplied,income,space,ground,board,captor,error,apply,
+    attrition,trains:L.trains};
 })();
 if(typeof module!=="undefined")module.exports=CampaignState;
