@@ -8,6 +8,8 @@ const CampaignState=(()=>{
   const H=typeof module==="undefined"?CampaignSupport:require("./campaign-support.js");
   const types=["hive","forge","ocean","ice","desert","garden","volcanic","gas"];
   const beats={broadside:"screen",screen:"intercept",intercept:"broadside"};
+  const fieldTactics={broadside:"Charge",screen:"Shield wall",intercept:"Flank"};
+  const campTargets={bridge:"command tent",engines:"supply wagons",hangar:"horse lines"};
   const between=(n,min,max)=>Number.isInteger(n)&&n>=min&&n<=max;
   const record=o=>o!==null&&typeof o==="object"&&!Array.isArray(o);
   const string=(s,n=160)=>typeof s==="string"&&s.trim().length>0&&s.length<=n;
@@ -60,13 +62,14 @@ const CampaignState=(()=>{
       return "Include the capital in the defender’s deployment zone.";
     if(!checkPositions)return "";
     if(s.fleets.some(f=>f.player===p.id&&!zone.includes(f.world)))
-      return "Place all fleets inside your deployment zone.";
+      return s.game==="tow"?"Place all warbands inside your deployment zone.":"Place all fleets inside your deployment zone.";
     if(s.units.some(u=>u.player===p.id&&!u.reserve&&!u.omitted&&u.world&&!zone.includes(u.world)))
-      return "Place all ground units inside your deployment zone.";
+      return s.game==="tow"?"Place all garrisons inside your deployment zone.":"Place all ground units inside your deployment zone.";
     return "";
   }
   function create(config){
     const s=structuredClone(config);
+    const fantasy=s.game==="tow";
     check(Array.isArray(s.players)&&s.players.length,"Choose your players.");
     for(const p of s.players)p.score=0;
     Object.assign(s,{round:1,turn:s.players[0].id,ap:s.actions,log:[],winner:null});
@@ -83,16 +86,17 @@ const CampaignState=(()=>{
       const capital=world(s,s.capital);
       check(capital.owner===s.defender,"Give the defender control of "+capital.name+" before starting.");
       check(onGround(s,s.capital).some(u=>u.player===s.defender),
-        "Deploy at least one defending unit on the surface of "+capital.name+".");
+        fantasy?"Garrison "+capital.name+" with at least one defending regiment.":"Deploy at least one defending unit on the surface of "+capital.name+".");
       for(const p of s.players)if(p.id!==s.defender)check(hasCrew(s,p.id),
-        "Deploy an invasion force aboard an operational fleet for "+p.name+".");
+        (fantasy?"Assign an invasion regiment to an active warband for ":"Deploy an invasion force aboard an operational fleet for ")+p.name+".");
     }
     if(s.mode==="boarding")for(const p of s.players)
-      check(hasCrew(s,p.id),"Deploy a boarding party aboard an operational fleet for "+p.name+".");
+      check(hasCrew(s,p.id),(fantasy?"Assign a raiding regiment to an active warband for ":"Deploy a boarding party aboard an operational fleet for ")+p.name+".");
     log(s,s.name+" begins. "+s.players[0].name+" has the initiative.");
     if(s.mode==="defence")log(s,player(s,s.defender).name+" must defend "+world(s,s.capital).name+
-      " through round "+s.roundLimit+". Invaders must take and hold the surface and clear hostile ships.");
-    if(s.mode==="boarding")log(s,"Only shipboard actions score. Earn 2 VP for a successful raid or 1 VP for repelling one.");
+      " through round "+s.roundLimit+(fantasy?". Invaders must hold the settlement and drive enemy warbands from the field.":
+        ". Invaders must take and hold the surface and clear hostile ships."));
+    if(s.mode==="boarding")log(s,(fantasy?"Only camp raids score.":"Only shipboard actions score.")+" Earn 2 VP for a successful raid or 1 VP for repelling one.");
     return s;
   }
   function hasCrew(s,p){
@@ -104,36 +108,37 @@ const CampaignState=(()=>{
   // here before accepting an imported archive.
   function validate(s,view=false){
     check(record(s)&&string(s.name)&&["fifth","hh","tow"].includes(s.game),"Unknown campaign or game.");
+    const fantasy=s.game==="tow";
     check(s.fog===undefined||typeof s.fog==="boolean","Invalid fog of war setting.");
     check(view?s.fog===true&&s.viewer!==undefined:s.viewer===undefined&&s.sight===undefined&&s.intel===undefined,
       "A limited view cannot replace the campaign.");
     check(between(s.seed,-2147483648,4294967295)&&["red","gold","blue","white"].includes(s.star),
-      "Choose a star and a valid system seed.");
+      fantasy?"Choose a season and a valid map seed.":"Choose a star and a valid system seed.");
     check(between(s.actions,1,20)&&between(s.bonus,0,10)&&between(s.roundLimit,1,100)&&
       between(s.target,0,99999)&&typeof s.attrition==="boolean","Check campaign limits and attrition.");
     check(s.pointsLimit===undefined||between(s.pointsLimit,0,999999),"Use a whole number from 0 to 999,999 for the army points limit.");
-    function ids(rows,min,max,kind){
+    function ids(rows,min,max,kind,nameLimit=160){
       check(Array.isArray(rows)&&between(rows.length,min,max),"Choose "+min+" to "+max+" "+kind+".");
       const used=new Set();
       for(const r of rows){
         check(record(r)&&string(r.id,2048)&&/^[a-zA-Z0-9_-]+$/.test(r.id)&&
           !["draw","contested","__proto__","prototype","constructor"].includes(r.id)&&
           !used.has(r.id),"Invalid or repeated ID in "+kind+".");
-        check(string(r.name,kind==="units"?256:160),"Please name all "+kind+".");
+        check(string(r.name,nameLimit),"Please name all "+kind+".");
         used.add(r.id);
       }
       return used;
     }
-    const players=ids(s.players,2,4,"players"),worlds=ids(s.worlds,3,12,"worlds");
+    const players=ids(s.players,2,4,"players"),worlds=ids(s.worlds,3,12,fantasy?"provinces":"worlds");
     // Campaigns created before the mode selector are standard conquest.
     check(s.mode===undefined||["conquest","defence","boarding"].includes(s.mode),"Unknown campaign mode.");
     if(s.mode==="defence"){
       check(players.has(s.defender)&&worlds.has(s.capital),"Choose a defender and a capital.");
       check(!s.players.some(p=>p.id!==s.defender&&p.home===s.capital),
-        "Choose a capital outside the invading players’ home worlds.");
+        fantasy?"Choose a capital outside the invaders’ home provinces.":"Choose a capital outside the invading players’ home worlds.");
     }
-    ids(s.fleets,view?0:players.size,8*players.size,"fleets");
-    ids(s.units,view?0:players.size,3000*players.size,"units");
+    ids(s.fleets,view?0:players.size,8*players.size,fantasy?"warbands":"fleets");
+    ids(s.units,view?0:players.size,3000*players.size,fantasy?"regiments":"units",256);
     check(between(s.round,1,s.roundLimit)&&players.has(s.turn)&&between(s.ap,0,s.actions)&&
       (s.winner===null||s.winner==="draw"||players.has(s.winner)),"Invalid campaign turn.");
     for(const p of s.players){
@@ -142,10 +147,10 @@ const CampaignState=(()=>{
       const zoneError=zoneProblem(s,p,false);
       check(!zoneError,p.name+" · "+zoneError);
       const minimum=view&&s.viewer!==p.id?0:1;
-      check(between(s.fleets.filter(f=>f.player===p.id).length,minimum,8),"Choose 1 to 8 fleets for "+p.name+".");
+      check(between(s.fleets.filter(f=>f.player===p.id).length,minimum,8),(fantasy?"Choose 1 to 8 warbands for ":"Choose 1 to 8 fleets for ")+p.name+".");
       const troops=s.units.filter(u=>u.player===p.id);
-      check(between(troops.length,minimum,3000),"Assign at least one unit and at most 3,000 to "+p.name+".");
-      check(new Set(troops.map(u=>u.source)).size===troops.length,"Repeated unit in "+p.name+".");
+      check(between(troops.length,minimum,3000),(fantasy?"Assign 1 to 3,000 regiments to ":"Assign at least one unit and at most 3,000 to ")+p.name+".");
+      check(new Set(troops.map(u=>u.source)).size===troops.length,(fantasy?"Repeated regiment in ":"Repeated unit in ")+p.name+".");
     }
     for(const w of s.worlds){
       check(types.includes(w.type)&&between(w.value,0,20)&&between(w.defence,0,10)&&
@@ -153,27 +158,27 @@ const CampaignState=(()=>{
       check([w.x,w.y,w.z].every(n=>Number.isFinite(n)&&Math.abs(n)<=2),"Invalid position for "+w.name+".");
     }
     const pairs=new Set();
-    check(Array.isArray(s.links)&&s.links.length<=66,"Invalid route list.");
+    check(Array.isArray(s.links)&&s.links.length<=66,fantasy?"Invalid road list.":"Invalid route list.");
     for(const pair of s.links){
       check(Array.isArray(pair)&&pair.length===2&&pair.every(id=>worlds.has(id))&&pair[0]!==pair[1],
-        "Routes must link two different worlds.");
+        fantasy?"Roads must link two different provinces.":"Routes must link two different worlds.");
       const key=pair.slice().sort().join(":");
-      check(!pairs.has(key),"Remove duplicate routes.");
+      check(!pairs.has(key),fantasy?"Remove duplicate roads.":"Remove duplicate routes.");
       pairs.add(key);
     }
-    check(reachable(s,s.worlds[0].id).size===worlds.size,"Connect every world to the route network.");
+    check(reachable(s,s.worlds[0].id).size===worlds.size,fantasy?"Connect every province to the road network.":"Connect every world to the route network.");
     for(const f of s.fleets){
       check(players.has(f.player)&&worlds.has(f.world)&&between(f.max,1,30)&&between(f.hull,0,f.max)&&
         between(f.attack,0,10)&&between(f.armor,0,10),"Check the owner, location and ratings of "+f.name+".");
-      check(f.hull||f.world===player(s,f.player).home,"Disabled fleets must be in home reserve.");
-      if(f.boardedRound!==undefined)check(between(f.boardedRound,1,s.round),"Invalid boarding action date.");
+      check(f.hull||f.world===player(s,f.player).home,fantasy?"Routed warbands must return to their home province.":"Disabled fleets must be in home reserve.");
+      if(f.boardedRound!==undefined)check(between(f.boardedRound,1,s.round),fantasy?"Invalid camp raid date.":"Invalid boarding action date.");
     }
     for(const u of s.units){
       check(players.has(u.player)&&string(u.source,2048)&&Number.isFinite(u.points)&&
         between(u.max,1,100000)&&between(u.remaining,0,u.max)&&
-        (u.damage===null||record(u.damage)),"Check unit strength for "+u.name+".");
+        (u.damage===null||record(u.damage)),(fantasy?"Check regiment strength for ":"Check unit strength for ")+u.name+".");
       check(u.world===null?fleet(s,u.fleet)?.player===u.player:u.fleet===null&&worlds.has(u.world),
-        u.name+" must be on one world or aboard a friendly fleet.");
+        u.name+(fantasy?" must be in a settlement or with a friendly warband.":" must be on one world or aboard a friendly fleet."));
       check(between(u.battles??0,0,s.round*s.players.length*s.actions)&&between(u.wins??0,0,u.battles??0),
         "Invalid service record for "+u.name+".");
     }
@@ -192,8 +197,8 @@ const CampaignState=(()=>{
 
   function space(s,a){
     const f=fleet(s,a.fleet),op=fleet(s,a.enemy);
-    check(f&&op&&f.player!==op.player,"Choose two opposing fleets.");
-    check([a.tactic,a.counter].every(t=>typeof t==="string"&&Object.hasOwn(beats,t)),"Select a tactic for each fleet.");
+    check(f&&op&&f.player!==op.player,s.game==="tow"?"Choose two opposing warbands.":"Choose two opposing fleets.");
+    check([a.tactic,a.counter].every(t=>typeof t==="string"&&Object.hasOwn(beats,t)),s.game==="tow"?"Select a tactic for each warband.":"Select a tactic for each fleet.");
     const rating=(ship,stance)=>stance==="broadside"?2*ship.attack:
       stance==="screen"?2*ship.armor:ship.attack+ship.armor;
     return {own:rating(f,a.tactic)+(beats[a.tactic]===a.counter?2:0)+L.relay(s,f.player),
@@ -264,30 +269,32 @@ const CampaignState=(()=>{
   function retreat(s,f){
     if(f.hull===0){
       f.world=player(s,f.player).home;
-      return f.name+" disabled, in reserve at "+world(s,f.world).name;
+      return f.name+(s.game==="tow"?" was routed and fell back to ":" disabled, in reserve at ")+world(s,f.world).name;
     }
     // Withdraw one lane. Prefer open friendly territory, even if the only
     // escape from a home-system siege is an unclaimed neighbour.
     const rank=id=>(blocked(s,id,f.player)?0:4)+(world(s,id).owner===f.player?2:0)+
       (world(s,id).owner===null?1:0);
     f.world=neighbors(s,f.world).sort((a,b)=>rank(b)-rank(a))[0];
-    return f.name+" retreats to "+world(s,f.world).name+" with "+f.hull+"/"+f.max+" hull";
+    return f.name+" retreats to "+world(s,f.world).name+" with "+f.hull+"/"+f.max+(s.game==="tow"?" cohesion":" hull");
   }
   function duel(s,a,f,op,mods){
     const die=()=>1+Math.floor(Math.random()*6);
     const roll=a.die??die(),reply=a.other??die();
     const x=mods.own+roll,y=mods.enemy+reply;
-    const text="Orbit of "+world(s,f.world).name+". "+f.name+" ("+a.tactic+") "+roll+" + "+mods.own+
-      " = "+x+" vs "+op.name+" ("+a.counter+") "+reply+" + "+mods.enemy+" = "+y+". ";
+    const fantasy=s.game==="tow",loss=fantasy?" cohesion.":" hull.";
+    const tactic=key=>fantasy?fieldTactics[key]:key;
+    const text=(fantasy?"Field battle at ":"Orbit of ")+world(s,f.world).name+". "+f.name+" ("+tactic(a.tactic)+") "+roll+" + "+mods.own+
+      " = "+x+" vs "+op.name+" ("+tactic(a.counter)+") "+reply+" + "+mods.enemy+" = "+y+". ";
     if(x===y){
       f.hull--;op.hull--;
       const consequences=[f,op].filter(h=>!h.hull).map(h=>retreat(s,h));
-      log(s,text+"Draw. Both lose 1 hull."+consequences.map(c=>" "+c+".").join(""));
+      log(s,text+"Draw. Both lose 1"+loss+consequences.map(c=>" "+c+".").join(""));
     }else{
       const winner=x>y?f:op,loser=x>y?op:f;
       const damage=Math.min(loser.hull,Math.abs(x-y)>=3?2:1);
       loser.hull-=damage;
-      log(s,text+winner.name+" wins. "+loser.name+" loses "+damage+" hull. "+retreat(s,loser)+".");
+      log(s,text+winner.name+" wins. "+loser.name+" loses "+damage+loss+" "+retreat(s,loser)+".");
     }
   }
   // Loss of a ground battle forces a withdrawal, regardless of the attrition
@@ -323,14 +330,16 @@ const CampaignState=(()=>{
       for(const u of s.units)if(u.fleet===target.id&&u.remaining){
         u.world=home;u.fleet=null;count++;
       }
-      text.push(count?target.name+" evacuated "+count+" unit"+(count===1?"":"s")+" to "+world(s,home).name+".":
+      if(s.game==="tow")text.push(count?count+" regiment"+(count===1?"":"s")+" fell back from "+target.name+" to garrison "+world(s,home).name+".":
+        "No defenders remain in the camp of "+target.name+".");
+      else text.push(count?target.name+" evacuated "+count+" unit"+(count===1?"":"s")+" to "+world(s,home).name+".":
         "No defenders remain aboard "+target.name+".");
       return;
     }
     const ship=won?target:attacker;
     const hit=Math.min(ship.hull,won&&a.deck==="engines"?2:1);
     ship.hull-=hit;
-    text.push(ship.name+" loses "+hit+" hull.");
+    text.push(ship.name+" loses "+hit+(s.game==="tow"?" cohesion.":" hull."));
     if(!ship.hull||won&&a.deck==="bridge")text.push(retreat(s,ship)+".");
   }
   function engagement(s,a,w,b,losses){
@@ -340,9 +349,10 @@ const CampaignState=(()=>{
     const alive=list=>list.some(u=>strength(u)>0);
     const left=alive(b.own),right=alive(b.enemy);
     const victor=!left&&!right?null:!left?enemy:!right?s.turn:x===y?null:x>y?s.turn:enemy;
-    const text=[raid?fleet(s,a.fleet).name+" raids the "+a.deck+" of "+fleet(s,a.enemy).name+" at "+w.name+
+    const target=raid&&s.game==="tow"?campTargets[a.deck]:a.deck;
+    const text=[raid?fleet(s,a.fleet).name+" raids the "+target+" of "+fleet(s,a.enemy).name+" at "+w.name+
       ". "+player(s,s.turn).name+" "+x+" vs "+player(s,enemy).name+" "+y+".":
-      "Battle for "+w.name+". "+player(s,s.turn).name+" "+a.own+" + "+b.ownBonus+
+      (s.game==="tow"?"Battle for the settlement of ":"Battle for ")+w.name+". "+player(s,s.turn).name+" "+a.own+" + "+b.ownBonus+
       " = "+x+" vs "+player(s,enemy).name+" "+a.other+" + "+b.enemyBonus+" = "+y+".",
       victor?player(s,victor).name+" wins.":left?"Draw. Both forces hold.":"Both forces were wiped out."];
     for(const group of [b.own,b.enemy]){
@@ -367,7 +377,8 @@ const CampaignState=(()=>{
       }
       if(casualties)text.push(player(s,p).name+" lost "+casualties+" model"+(casualties===1?"":"s")+
         (s.attrition?".":" (restored)."));
-      if(evacuated)text.push(evacuated+" unit"+(evacuated===1?"":"s")+" evacuated to "+ship.name+".");
+      if(evacuated)text.push(evacuated+(s.game==="tow"?" regiment":" unit")+(evacuated===1?"":"s")+
+        (s.game==="tow"?" fell back to join ":" evacuated to ")+ship.name+".");
     }
     if(raid)resolveDeck(s,a,victor,text);
     const extra=s.operations?H.afterBattle(s,a,b,w.id):"";
@@ -375,16 +386,22 @@ const CampaignState=(()=>{
   }
 
   function boardingParty(s,a){
-    check(s.mode==="boarding"||s.mode==="defence","Boarding requires a boarding or system defence campaign.");
+    const fantasy=s.game==="tow";
+    check(s.mode==="boarding"||s.mode==="defence",fantasy?"Choose Camp raids or Capital defence to raid enemy camps.":"Boarding requires a boarding or system defence campaign.");
     const attacker=fleet(s,a.fleet),target=fleet(s,a.enemy);
-    check(attacker?.player===s.turn&&attacker.hull,"Choose an operational fleet under your command.");
+    check(attacker?.player===s.turn&&attacker.hull,fantasy?"Choose one of your warbands with cohesion remaining.":"Choose an operational fleet under your command.");
     check(target&&target.player!==s.turn&&target.hull&&target.world===attacker.world,
-      "Choose a hostile fleet in the same orbit.");
-    check(attacker.boardedRound!==s.round,"This fleet has already launched a raid this turn.");
-    check(["bridge","engines","hangar"].includes(a.deck),"Choose a deck to attack.");
+      fantasy?"Choose an enemy warband in the same province.":"Choose a hostile fleet in the same orbit.");
+    check(attacker.boardedRound!==s.round,fantasy?"This warband has already raided a camp this turn.":"This fleet has already launched a raid this turn.");
+    check(["bridge","engines","hangar"].includes(a.deck),fantasy?"Choose a target in the enemy camp.":"Choose a deck to attack.");
     const b=board(s,a);
     check(a.units===undefined||Array.isArray(a.units)&&b.own.length===a.units.length,
-      "Select each living unit aboard your fleet at most once.");
+      fantasy?"Select each regiment in your warband at most once.":"Select each living unit aboard your fleet at most once.");
+    if(fantasy){
+      check(b.own.length,a.units?.length===0?"Select at least one raiding regiment.":"Assign troops to this warband before raiding.");
+      check(b.enemy.length,"The enemy camp has no defending regiments.");
+      return b;
+    }
     check(b.own.length,a.units?.length===0?"Select at least one unit to board.":"Embark troops before launching a raid.");
     check(b.enemy.length,"The target has no troops aboard.");
     return b;
@@ -393,6 +410,7 @@ const CampaignState=(()=>{
   // Run all legality checks before touching the board or rolling dice.
   // Button availability and order resolution use exactly the same checks.
   function order(s,a,preview){
+    const fantasy=s.game==="tow";
     check(!s.winner,"This campaign has ended.");
     check(record(a),"Choose an order.");
     if(a.type==="enable"){
@@ -420,18 +438,19 @@ const CampaignState=(()=>{
     if(a.type==="ground"||a.type==="board"){
       const raid=a.type==="board";
       const w=world(s,raid?fleet(s,a.fleet)?.world:a.world);
-      if(!raid)check(w&&a.enemy!==s.turn&&player(s,a.enemy),"Choose a world and an opposing commander.");
+      if(!raid)check(w&&a.enemy!==s.turn&&player(s,a.enemy),fantasy?"Choose a province and an opposing commander.":"Choose a world and an opposing commander.");
       const b=raid?boardingParty(s,a):ground(s,a.world,a.enemy);
-      check(b.own.length&&b.enemy.length,"Both forces need troops on the surface.");
+      check(b.own.length&&b.enemy.length,fantasy?"Both forces need troops in the settlement.":"Both forces need troops on the surface.");
       if(!preview||a.own!==undefined||a.other!==undefined)
         check(between(a.own,0,9999999)&&between(a.other,0,9999999),
-          raid?"Enter both boarding scores.":"Enter both ground scores.");
+          fantasy?(raid?"Enter both camp raid scores.":"Enter both settlement battle scores."):
+            (raid?"Enter both boarding scores.":"Enter both ground scores."));
       const force=new Map([...b.own,...b.enemy].map(u=>[u.id,u]));
       const losses=new Map();
       check(a.losses===undefined||Array.isArray(a.losses),"Invalid casualty list.");
       for(const loss of a.losses||[]){
         const u=force.get(loss?.id);
-        check(u&&!losses.has(u.id),"Report each engaged unit at most once.");
+        check(u&&!losses.has(u.id),fantasy?"Report each engaged regiment at most once.":"Report each engaged unit at most once.");
         check(between(loss.remaining,0,u.remaining),"Check survivors for "+u.name+".");
         check(loss.damage==null||record(loss.damage),"Invalid damage for "+u.name+".");
         losses.set(u.id,loss);
@@ -440,11 +459,11 @@ const CampaignState=(()=>{
     }
     if(a.type==="replace"){
       const u=s.units.find(x=>x.id===a.unit);
-      check(u?.player===s.turn,"Choose one of your own units.");
-      check(!s.operations||u.remaining,"Dispatch a convoy for reserves and destroyed units.");
+      check(u?.player===s.turn,fantasy?"Choose one of your own regiments.":"Choose one of your own units.");
+      check(!s.operations||u.remaining,fantasy?"Send a supply train for reserves and destroyed regiments.":"Dispatch a convoy for reserves and destroyed units.");
       const id=u.world??fleet(s,u.fleet).world;
-      check(u.remaining<u.max||u.damage,"This unit is already at full strength.");
-      check(id===p.home||supplied(s,id,s.turn),"Open a supply route or return home to replace losses.");
+      check(u.remaining<u.max||u.damage,fantasy?"This regiment is already at full strength.":"This unit is already at full strength.");
+      check(id===p.home||supplied(s,id,s.turn),fantasy?"Open a supply road or return home to replace losses.":"Open a supply route or return home to replace losses.");
       const cost=L.cost(s,u);
       if(s.operations)L.affordable(p,cost);
       return ()=>{
@@ -457,51 +476,54 @@ const CampaignState=(()=>{
       };
     }
     const f=fleet(s,a.fleet);
-    check(f?.player===s.turn,"Choose a fleet under your command.");
+    check(f?.player===s.turn,fantasy?"Choose a warband under your command.":"Choose a fleet under your command.");
     const w=world(s,f.world);
     if(a.type==="repair"){
-      check(f.hull<f.max,"This fleet is undamaged.");
-      check(f.world===p.home||supplied(s,f.world,s.turn),"Open a supply route or return home to repair.");
+      check(f.hull<f.max,fantasy?"This warband is already at full cohesion.":"This fleet is undamaged.");
+      check(f.world===p.home||supplied(s,f.world,s.turn),fantasy?"Open a supply road or return home to rally.":"Open a supply route or return home to repair.");
       const cost=L.refit(s,f);
       if(s.operations)L.affordable(p,cost);
       return ()=>{
         f.hull=f.max;
         if(s.operations)p.rp-=cost;
-        log(s,f.name+" refitted at "+w.name+(cost?" for "+cost+" RP":"")+".");
+        log(s,f.name+(fantasy?" rallied to full cohesion at ":" refitted at ")+w.name+(cost?" for "+cost+" RP":"")+".");
       };
     }
-    check(f.hull>0,"Repair this fleet before giving orders.");
+    check(f.hull>0,fantasy?"Rally this warband before giving orders.":"Repair this fleet before giving orders.");
     if(a.type==="move"){
-      check(neighbors(s,w.id).includes(a.to),"Choose a destination one route away.");
+      check(neighbors(s,w.id).includes(a.to),fantasy?"Choose a neighbouring province linked by road.":"Choose a destination one route away.");
       return ()=>{
         f.world=a.to;
-        log(s,f.name+" moved from "+w.name+" to "+world(s,a.to).name+
-          (blocked(s,a.to,s.turn)?". Hostile fleets bar landing.":"."));
+        const warning=fantasy?". Enemy warbands block the road into the settlement.":". Hostile fleets bar landing.";
+        log(s,f.name+(fantasy?" marched from ":" moved from ")+w.name+" to "+world(s,a.to).name+
+          (blocked(s,a.to,s.turn)?warning:"."));
       };
     }
     if(a.type==="space"){
       const op=fleet(s,a.enemy);
-      check(op&&op.player!==s.turn&&op.world===w.id&&op.hull,"Choose a hostile fleet in the same orbit.");
+      check(op&&op.player!==s.turn&&op.world===w.id&&op.hull,fantasy?"Choose an enemy warband in the same province.":"Choose a hostile fleet in the same orbit.");
       const mods=space(s,a);
       check([a.die,a.other].every(d=>d==null||between(d,1,6)),"Enter a roll from 1 to 6, or roll automatically.");
       return ()=>duel(s,a,f,op,mods);
     }
     check(a.type==="land"||a.type==="embark","Unknown campaign order.");
-    check(!blocked(s,w.id,s.turn),"Win control of orbit before transferring troops.");
+    check(!blocked(s,w.id,s.turn),fantasy?"Take control of the field before transferring troops.":"Win control of orbit before transferring troops.");
     const landing=a.type==="land";
-    check(Array.isArray(a.units)&&a.units.length,"Choose at least one unit to transfer.");
+    check(Array.isArray(a.units)&&a.units.length,fantasy?"Choose at least one regiment to transfer.":"Choose at least one unit to transfer.");
     const selection=new Set(a.units);
-    check(selection.size===a.units.length,"Select each unit at most once.");
+    check(selection.size===a.units.length,fantasy?"Select each regiment at most once.":"Select each unit at most once.");
     const troops=s.units.filter(u=>selection.has(u.id));
     check(troops.length===selection.size&&troops.every(u=>u.player===s.turn&&u.remaining>0&&
-      (landing?u.fleet===f.id:u.world===w.id)),"Select your living units at the departure point.");
+      (landing?u.fleet===f.id:u.world===w.id)),fantasy?"Select regiments present at the departure point.":"Select your living units at the departure point.");
     return ()=>{
       for(const u of troops){
         u.world=landing?w.id:null;
         u.fleet=landing?null:f.id;
       }
       const names=troops.slice(0,3).map(u=>u.name).join(", ")+(troops.length>3?" and "+(troops.length-3)+" more":"");
-      let text=names+(landing?" landed from ":" embarked on ")+f.name+" at "+w.name+".";
+      let text;
+      if(fantasy)text=names+(landing?" left "+f.name+" to enter the settlement of ":" joined "+f.name+" at ")+w.name+".";
+      else text=names+(landing?" landed from ":" embarked on ")+f.name+" at "+w.name+".";
       if(onGround(s,w.id).length)text+=settle(s,w);
       log(s,text);
     };

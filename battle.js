@@ -155,8 +155,8 @@ const Battle=(()=>{
   }
   function groundScore(saved){
     const {score}=saved.state,{ownBonus,enemyBonus}=saved.operation;
-    if(saved.operation.boarding)return `Boarding total · ${score.own} – ${score.enemy} VP`;
-    return `Ground total · ${score.own+ownBonus} – ${score.enemy+enemyBonus} VP`;
+    if(saved.operation.boarding)return `${saved.roster.game==="tow"?"Raid":"Boarding"} total · ${score.own} – ${score.enemy} VP`;
+    return `${saved.roster.game==="tow"?"Settlement":"Ground"} total · ${score.own+ownBonus} – ${score.enemy+enemyBonus} VP`;
   }
   function currentMorale(){
     const morale=match.operation?.morale;
@@ -264,7 +264,7 @@ const Battle=(()=>{
     const steps=S.phases(game);
     const last=state.phase===steps.at(-1),next=steps[steps.indexOf(state.phase)+1];
     $("#mast").innerHTML=`<div class="battle-name">
-        <div class="edition"><i></i>${match.operation?.boarding?"Boarding action":campaign?"Campaign · Ground battle":"Battle mode"}</div>
+        <div class="edition"><i></i>${match.operation?.boarding?(game==="tow"?"Camp raid":"Boarding action"):campaign?(game==="tow"?"Campaign · Settlement battle":"Campaign · Ground battle"):"Battle mode"}</div>
         <h1>${esc(match.roster.name)}</h1>
         <small>${campaign?esc(match.mission)+" · ":""}vs ${esc(match.opponent)}${!campaign&&match.mission?" · "+esc(match.mission):""}</small>
       </div>
@@ -672,11 +672,11 @@ const Battle=(()=>{
       `Victory points · ${s.score.own} – ${s.score.enemy}`];
     if(saved.operation){
       const {briefing,ownBonus,enemyBonus}=saved.operation;
-      lines.push(briefing,saved.operation.boarding?"Boarding action":`Campaign bonuses · +${ownBonus} / +${enemyBonus}`,groundScore(saved));
+      lines.push(briefing,saved.operation.boarding?(saved.roster.game==="tow"?"Camp raid":"Boarding action"):`Campaign bonuses · +${ownBonus} / +${enemyBonus}`,groundScore(saved));
       const note=moraleNote(saved.operation.morale,roster.name,opponent);
       if(note)lines.push(note);
     }
-    lines.push(final?(saved.operation.boarding?"Boarding result":"Ground battle result"):saved.finished?"Battle ended":"In progress","");
+    lines.push(final?(saved.roster.game==="tow"?(saved.operation.boarding?"Camp raid result":"Settlement battle result"):(saved.operation.boarding?"Boarding result":"Ground battle result")):saved.finished?"Battle ended":"In progress","");
     for(const o of s.objectives)lines.push(o.label+" · "+players[o.owner]);
     lines.push("","Force remaining");
     for(const u of (match===saved?units:BattleUnits.build(db,roster,s))){

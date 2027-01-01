@@ -75,6 +75,7 @@ function loadCatalogue(next) {
 async function switchGame(next, key=null, openCampaign=false) {
   const seq=++loadId;
   document.body.dataset.game=next;
+  $("#campaign-open .icon").outerHTML=icon(next==="tow"?"castle":"orbit");
   if(!window.catalogues[next]) {
     document.body.classList.add("loading");
     if(window.Offline)$("#mast").innerHTML='<div class="setup" role="status"><h1>Opening catalogue…</h1></div>';
@@ -911,7 +912,7 @@ function handle(action,b) {
         save();library();
       });break;
     }
-    case "more":dialog("Army roster",menuButton("campaign","orbit","Campaign mode")+menuButton("settings","edit","Roster settings")+menuButton("copy-list","copy","Duplicate roster")+menuButton("clear","trash","Clear units")+menuButton("about","info","Catalogue information"));break;
+    case "more":dialog("Army roster",menuButton("campaign",game==="tow"?"castle":"orbit","Campaign mode")+menuButton("settings","edit","Roster settings")+menuButton("copy-list","copy","Duplicate roster")+menuButton("clear","trash","Clear units")+menuButton("about","info","Catalogue information"));break;
     case "about":dialog("Catalogue information",`<p>${games[game]} · ${db.factions.length} armies</p><p>Imported from ${game==="fifth"?"Pres323 / WH40K5E-ImperialGuard":game==="hh"?"ColeyD123 / horus-heresy-2nd-edition":"davyalders / Warhammer-The-Old-World"} · ${esc(db.revision.slice(0,8))}</p><p>Points include default selections. Check conditional upgrades, detachment limits, allegiance and allies against your books. Use a custom item to adjust a cost.</p><p>Unofficial fan tool. No affiliation with Games Workshop.</p>`);break;
     case "copy-list":{
       const copy=structuredClone(army);copy.key=uid();copy.name+=" (copy)";store.lists.push(copy);
@@ -1067,11 +1068,12 @@ const launchCampaign=Object.hasOwn(games,campaignGame);
 switchGame(launchCampaign?campaignGame:Object.hasOwn(games,store.game)?store.game:"hh",null,launchCampaign).then(()=>{
   if(!army)return;
   if(!launchCampaign){Campaign.reopen();return;}
-  const vesper=new URLSearchParams(location.search).get("scenario")==="vesper";
+  const scenario=new URLSearchParams(location.search).get("scenario");
+  const opening=scenario==="vesper"||game==="tow"&&scenario==="greyford";
   try{
     const url=new URL(location.href);url.searchParams.delete("campaign");
-    if(vesper)url.searchParams.delete("scenario");
+    if(opening)url.searchParams.delete("scenario");
     history.replaceState(null,"",url);
   }catch{}
-  Campaign.open(vesper);
+  Campaign.open(opening);
 });

@@ -14,7 +14,7 @@ from prepare import ROOT, SOURCES, catalogue, fetch, write_data
 BATTLE = ("battle.js", "battle.css", "battle-units.js", "battle-state.js", "battle-orders.js")
 CODEX = ("codex.js", "codex-layout.js", "codex.css", "codex-data.js", "codex-rules.js")
 CAMPAIGN = (
-    "campaign.html", "campaign.js", "campaign.css", "campaign-map.js", "campaign-state.js",
+    "campaign.html", "campaign.js", "campaign.css", "campaign-map.js", "campaign-realm.js", "campaign-state.js",
     "campaign-data.js", "campaign-live.js", "campaign-modes.js", "campaign-modes.css",
     "campaign-logistics.js", "campaign-support.js", "campaign-operations.js",
     "campaign-operations.css", "campaign-atlas.js", "campaign-atlas.css",

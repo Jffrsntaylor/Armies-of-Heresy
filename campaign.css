@@ -69,6 +69,21 @@ body.cp-open #toast{bottom:76px;pointer-events:none;width:max-content;max-height
 #campaign.cp-full #cp-atlas{position:fixed;inset:0;z-index:3;background:#060a13}
 #campaign.cp-full #cp-console{display:none}
 #cp-console,#cp-dialog{background:var(--grain),linear-gradient(120deg,#1d2430,#101217 85%);background-blend-mode:soft-light}
+/* Deep green cloth, brass and dark oak around the parchment chart. */
+[data-game=tow] :is(#campaign,#cp-dialog){--face:#1d2822;--glass:#101711ad;--rim:#786342;--brass:#ae8c56;--subtle:#d3cbba;--red:#7b3526;--wash:#4b1d15;--accent:#e7ba70}
+[data-game=tow] :is(#cp-head,#cp-foot,#cp-rail,#cp-tabs,#cp-dialog .bar,#cp-dialog .footer){background:var(--grain),linear-gradient(#322b23,#1c1916);background-blend-mode:soft-light}
+[data-game=tow] :is(#cp-console,#cp-dialog){background:var(--grain),linear-gradient(125deg,#2c3933,#131c18 88%);background-blend-mode:soft-light}
+[data-game=tow] #cp-strip{background-color:#1c2620;border-bottom:1px solid var(--brass)}
+[data-game=tow] #cp-chart{background:#b18c55}
+[data-game=tow] #cp-chart .cp-tools{background:#201b14f5;border-color:#bd955d}
+[data-game=tow] #cp-chart::after{content:"";position:absolute;inset:0;pointer-events:none;box-shadow:inset 0 0 0 3px #5932187d,inset 0 0 0 4px #fff0b95e,inset 0 0 24px #371f0761}
+[data-game=tow] #cp-panel .cp-vessel{background:linear-gradient(125deg,#18251f,#151b17)}
+[data-game=tow] :is(#campaign,#cp-dialog) :is(input:not([type=checkbox],[type=radio],[type=range],[type=color]),select,textarea){background-color:#101a16}
+[data-game=tow] .cp-content button.cp-recon:not(:disabled){background:#493819;border-color:var(--brass);color:#ffe9bc}
+[data-game=tow] .cp-scan{background:linear-gradient(120deg,#4b3d24,#231e15);border-color:var(--brass)}
+[data-game=tow] .cp-scan :is(b,span),[data-game=tow] .cp-scan>div:first-child{color:var(--glow)}
+[data-game=tow] .cp-sighting[data-probe=true]{border-color:#6f5b3f;border-left-color:#e3b065}
+[data-game=tow] .cp-duel{background:linear-gradient(90deg,#05070588,#6b532641,#05070588)}
 #cp-console{min-height:0;min-width:0;display:flex;flex-direction:column;border-left:1px solid var(--brass);box-shadow:-8px 0 30px #02030655;z-index:1}
 #cp-tabs{gap:0;flex:none;border-bottom:1px solid var(--rim)}
 #cp-tabs button{flex:1;font-size:15px;font-weight:650;color:var(--subtle);min-height:46px;padding:7px 1px}

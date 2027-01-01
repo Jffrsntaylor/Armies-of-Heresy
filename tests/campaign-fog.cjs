@@ -19,6 +19,8 @@ const end={type:"end"};
 const move=to=>({type:"move",fleet:"p0f0",to});
 const probe=(to,fleet="p0f0")=>({type:"probe",fleet,to});
 const space={type:"space",fleet:"p0f0",enemy:"p1f0",tactic:"intercept",counter:"broadside",die:6,other:1};
+const navalTerms=/\b(?:ships?|fleets?|planets?|worlds?|orbit|orbital|probe[s]?|embark(?:ed)?|landing|landed|aboard|hull|shipboard|surface|boarding|deck|bridge|engines|hangar|salvo|convoys?|broadside|space battle|ground battle)\b/i;
+const journal=s=>s.log.map(e=>e.text).join("\n");
 function draft(game="fifth",n=2,mode="conquest"){
   const db=window.catalogues[game],s=D.preset(db,game,null,false);
   while(s.players.length<n)D.addPlayer(db,s,D.starter(db,game,0));
@@ -51,6 +53,99 @@ function play(s,...orders){
   }
   return s;
 }
+
+test("Old World field tactics, settlement assaults and warband transfers use the same orders and costs",()=>{
+  const c=draft("tow");
+  c.fleets[1].world="w1";c.worlds[1].owner="p1";
+  D.place(squad(c,"p1u1"),"w1");
+  const s=start(c),orders=[move("w1"),space,{type:"strike",kind:"precision",fleet:"p0f0",enemy:"p1"},
+    {type:"land",fleet:"p0f0",units:["p0u1"]},{type:"ground",world:"w1",enemy:"p1",own:3,other:2},
+    {type:"embark",fleet:"p0f0",units:["p0u1"]}];
+  const referee=play(s,...orders),local=orders.reduce(S.apply,s);
+  for(const result of [referee,local]){
+    assert.doesNotMatch(journal(result),navalTerms);
+    assert.match(journal(result),/marched.*warbands block/);
+    assert.match(journal(result),/Field battle.*Flank.*Charge.*cohesion/);
+    assert.match(journal(result),/bombarded.*Aimed shot/);
+    assert.match(journal(result),/enter the settlement/);
+    assert.match(journal(result),/Battle for the settlement/);
+    assert.match(journal(result),/joined/);
+    assert.equal(result.worlds[1].owner,"p0");
+    assert.equal(result.players[0].rp,s.players[0].rp-2);
+    assert.equal(result.ap,s.actions-orders.length);
+    assert.equal(squad(result,"p0u1").fleet,"p0f0");
+  }
+  assert.match(journal(local),/Siege bombardment \(\+2 VP\)/);
+  const blocked=S.apply(s,orders[0]);
+  assert.match(S.error(blocked,orders[3]),/control of the field/);
+  assert.match(S.error(blocked,orders[2]),/enemy warbands/);
+  const routed=S.apply({...blocked,fleets:[{...blocked.fleets[0],hull:1},blocked.fleets[1]]},
+    {...space,tactic:"screen",counter:"screen",die:1,other:6});
+  assert.match(journal(routed),/Shield wall.*was routed/);
+  assert.match(S.error(routed,move("w1")),/Rally this warband/);
+  assert.match(journal(S.apply(routed,{type:"repair",fleet:"p0f0"})),/rallied to full cohesion/);
+});
+
+test("Camp raids retain all three target effects and capital defence requires a garrison",()=>{
+  const s=start(draft("tow",2,"boarding"));
+  for(const [deck,target] of [["bridge","command tent"],["engines","supply wagons"],["hangar","horse lines"]]){
+    const order={type:"board",fleet:"p0f0",enemy:"p1f0",deck,own:6,other:1};
+    for(const result of [S.apply(s,order),play(s,order)]){
+      assert.doesNotMatch(journal(result),navalTerms);
+      assert.ok(journal(result).includes(target));
+      assert.equal(result.players[0].score,2);
+      assert.equal(result.fleets[1].hull,deck==="hangar"?4:deck==="engines"?2:3);
+      if(deck==="hangar")assert.equal(squad(result,"p1u0").world,result.players[1].home);
+      if(deck==="bridge")assert.notEqual(result.fleets[1].world,s.fleets[1].world);
+    }
+  }
+  const c=draft("tow",2,"defence");
+  assert.match(journal(start(c)),/hold the settlement.*field/);
+  for(const u of c.units)if(u.player===c.defender)D.place(u,null,"p0f0");
+  assert.throws(()=>S.create(c),/Garrison.*regiment/);
+});
+
+test("Riders return a dated report or are intercepted on 5+, without revealing the patrol or the sender",t=>{
+  const c=draft("tow");c.fleets[1].world="w1";
+  D.place(squad(c,"p1u1"),"w1");
+  const s=start(c),roll=t.mock.method(Math,"random",()=>.55);
+  const clear=play(s,probe("w1"));
+  assert.match(journal(view(clear,"p0")),/Scouts rode.*1 warband.*1 regiment in the settlement.*evaded enemy patrols/);
+  assert.equal(view(clear,"p0").log.at(-1).probeRoll,4);
+  roll.mock.mockImplementation(()=>.75);
+  const missed=play(clear,probe("w1"));
+  const report=view(missed,"p0"),alert=view(missed,"p1");
+  assert.match(journal(report),/intercepted the riders.*roll 5/);
+  assert.match(journal(alert),/patrols intercepted enemy scouts/);
+  assert.deepEqual(report.scans,view(clear,"p0").scans);
+  assert.doesNotMatch(journal(missed),navalTerms);
+  assert.ok(!journal(alert).includes(c.fleets[0].name)&&!journal(report).includes(c.fleets[1].name));
+  assert.equal(view(missed,null).log.length,0);
+});
+
+test("Landmarks, supply trains and authored names stay distinct from other editions",()=>{
+  const c=draft("tow");
+  const sites=Object.values(H.sitesFor(c));
+  assert.deepEqual(sites.map(x=>x.name),["No landmark","Muster hall","Smithy","Keep","Watchtower","Holy shrine"]);
+  assert.doesNotMatch(JSON.stringify(sites),navalTerms);
+  for(const game of ["fifth","hh"])assert.equal(H.sitesFor({game}),H.sites);
+  squad(c,"p0u1").reserve=true;
+  const s=start(c),train={type:"dispatch",unit:"p0u1",world:"w0",fleet:"p0f0"};
+  const arrived=play(s,train,end,end);
+  assert.match(journal(arrived),/joined a supply train/);
+  assert.match(journal(arrived),/arrived at full strength and joined/);
+  assert.doesNotMatch(journal(arrived),navalTerms);
+  assert.match(S.error({...s,round:s.roundLimit},train),/supply train/);
+  const name="The Fleet of the Orbital World",text="Leave the bridge and hangar as written.";
+  const named=play(s,{type:"rename",unit:"p0u0",name},{type:"note",text});
+  assert.equal(squad(named,"p0u0").name,name);
+  assert.equal(view(named,"p0").log.at(-1).text,text);
+  assert.equal(view(named,"p1").log.length,0);
+  for(const game of ["fifth","hh"]){
+    const other=draft(game);other.fleets[1].world="w0";
+    assert.match(journal(S.apply(start(other),space)),/Orbit of .*intercept.*broadside.*hull/);
+  }
+});
 function contacts(){
   const c=draft();
   c.fleets[0].world="w3";c.fleets[1].world="w4";

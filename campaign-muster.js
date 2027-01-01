@@ -34,7 +34,7 @@ const CampaignMuster=(()=>{
     check(Array.isArray(raw.units)&&integer(raw.units.length,1,1000),"Choose an army containing 1 to 1,000 purchases.");
     for(const u of raw.units){
       check(object(u)&&key(u.key)&&object(u.choices)&&(u.squadNames===undefined||object(u.squadNames))&&
-        (u.loadoutVersion===undefined||[1,2,3].includes(u.loadoutVersion)),"Check unit identities and equipment choices.");
+        (u.loadoutVersion===undefined||[1,2,3].includes(u.loadoutVersion)),game==="tow"?"Check regiment identities and equipment choices.":"Check unit identities and equipment choices.");
       check(u.extras===undefined||Array.isArray(u.extras)&&u.extras.every(e=>object(e)&&text(e.name,100)&&
         integer(e.qty,1,999)&&integer(e.cost,-99999,99999)),"Check custom item names, quantities and points.");
       // Check the actual submitted numbers before migrating legacy choices.
@@ -51,9 +51,9 @@ const CampaignMuster=(()=>{
     // book data and codex notes, and upgrades earlier equipment layouts.
     const roster=D.cleanRoster(db,game,raw);
     const cards=B.build(db,roster).filter(e=>e.max>0);
-    check(integer(cards.length,1,3000),"Choose an army with 1 to 3,000 deployable units.");
+    check(integer(cards.length,1,3000),game==="tow"?"Choose an army with 1 to 3,000 deployable regiments.":"Choose an army with 1 to 3,000 deployable units.");
     check(new Set(cards.map(e=>e.id)).size===cards.length&&cards.every(e=>text(e.id,2048)&&text(e.label,256)&&
-      integer(e.max,1,100000)&&Number.isFinite(e.report.cost)),"The selected units cannot be deployed.");
+      integer(e.max,1,100000)&&Number.isFinite(e.report.cost)),game==="tow"?"The selected regiments cannot be deployed.":"The selected units cannot be deployed.");
     return {roster,cards};
   }
   const prepare=(db,game,raw)=>safe(()=>read(db,game,raw).roster);
@@ -113,14 +113,16 @@ const CampaignMuster=(()=>{
     const reason=limitProblem(s)||budget(s,i)||S.zoneProblem(s,p);
     if(reason)return reason;
     const active=troops(s,p).filter(u=>!u.reserve&&u.remaining>0);
-    if(!active.length)return "Deploy at least one unit on the map.";
+    if(!active.length)return s.game==="tow"?"Deploy at least one regiment on the map.":"Deploy at least one unit on the map.";
     if(s.mode==="defence"&&s.defender===p.id){
       if(!s.worlds.some(w=>w.id===s.capital&&w.owner===p.id))return "Give the defender control of the capital.";
-      if(!active.some(u=>u.world===s.capital))return "Deploy a defending unit on the surface of the capital.";
+      if(!active.some(u=>u.world===s.capital))return s.game==="tow"?"Garrison the capital with a defending regiment.":"Deploy a defending unit on the surface of the capital.";
     }else if(s.mode==="defence"||s.mode==="boarding"){
       const ships=fleets(s,p).filter(f=>f.hull>0);
-      if(!active.some(u=>ships.some(f=>f.id===u.fleet)))
+      if(!active.some(u=>ships.some(f=>f.id===u.fleet))){
+        if(s.game==="tow")return s.mode==="boarding"?"Assign a raiding regiment to a warband.":"Assign an invasion regiment to a warband.";
         return s.mode==="boarding"?"Embark a boarding party aboard a fleet.":"Embark an invasion force aboard a fleet.";
+      }
     }
     return "";
   }
@@ -135,13 +137,13 @@ const CampaignMuster=(()=>{
     return object(map)&&Object.keys(map).length===rows.length&&rows.every(r=>Object.hasOwn(map,r.id));
   }
   function deploy(s,p,plan){
-    const ships=fleets(s,p),army=troops(s,p);
+    const ships=fleets(s,p),army=troops(s,p),fantasy=s.game==="tow";
     check(object(plan)&&Object.keys(plan).length===2&&Object.hasOwn(plan,"fleets")&&Object.hasOwn(plan,"units")&&
-      complete(plan.fleets,ships)&&complete(plan.units,army),"Choose locations for all your fleets and units.");
+      complete(plan.fleets,ships)&&complete(plan.units,army),fantasy?"Choose locations for all your warbands and regiments.":"Choose locations for all your fleets and units.");
     const worlds=new Set(s.worlds.map(w=>w.id));
     for(const f of ships){
       const world=plan.fleets[f.id];
-      check(worlds.has(world),"Choose a planet for each fleet.");
+      check(worlds.has(world),fantasy?"Choose a province for each warband.":"Choose a planet for each fleet.");
       f.world=world;
     }
     const bearers=new Set((s.relics||[]).map(r=>r.unit));
@@ -152,10 +154,10 @@ const CampaignMuster=(()=>{
         check(!bearers.has(u.id),"Keep the bearer of a relic deployed on the map.");
         u.reserve=true;u.remaining=0;D.place(u,p.home);
       }else{
-        check(typeof to==="string","Choose a location for each unit.");
+        check(typeof to==="string",fantasy?"Choose a location for each regiment.":"Choose a location for each unit.");
         if(to.startsWith("world/")&&worlds.has(to.slice(6)))D.place(u,to.slice(6));
         else if(ships.some(f=>to==="fleet/"+f.id))D.place(u,null,to.slice(6));
-        else throw new MusterError("Choose a planet or one of your own fleets for each unit.");
+        else throw new MusterError(fantasy?"Assign each regiment to a settlement or one of your warbands.":"Choose a planet or one of your own fleets for each unit.");
         if(u.reserve){delete u.reserve;u.remaining=u.max;}
       }
     }

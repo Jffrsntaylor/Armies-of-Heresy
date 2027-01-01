@@ -29,7 +29,7 @@ const CampaignLogistics=(()=>{
           u.fleet=null;
         }
       }
-      if(!legacy)check(troops.some(u=>u.remaining>0),"Deploy at least one unit for "+p.name+".");
+      if(!legacy)check(troops.some(u=>u.remaining>0),(s.game==="tow"?"Deploy at least one regiment for ":"Deploy at least one unit for ")+p.name+".");
     }
   }
   // A bastion can defend its own walls while troops attack on the surface.
@@ -80,10 +80,10 @@ const CampaignLogistics=(()=>{
   const cost=(s,u)=>s.operations?Math.max(1,missing(u)-discount(s,u.player)):0;
   const refit=(s,f)=>s.operations?Math.max(1,f.max-f.hull-discount(s,f.player)):0;
   function validate(s,view=false){
-    const o=s.operations;
+    const o=s.operations,fantasy=s.game==="tow";
     check(between(o.start,0,30)&&between(o.income,0,10)&&between(o.delay,1,3)&&
-      (o.since===undefined||between(o.since,1,s.round)),"Check starting RP, income and convoy delay.");
-    for(const w of s.worlds)check(sites.includes(w.site),"Unknown site at "+w.name+".");
+      (o.since===undefined||between(o.since,1,s.round)),fantasy?"Check starting RP, income and supply train delay.":"Check starting RP, income and convoy delay.");
+    for(const w of s.worlds)check(sites.includes(w.site),(fantasy?"Unknown landmark at ":"Unknown site at ")+w.name+".");
     // Funds in transit are refundable. Include them in the upper bound a
     // player could have earned even if they held every depot from the start.
     const maximum=o.start+(s.round-(o.since??1))*(o.income+s.worlds.filter(w=>w.site==="depot").length);
@@ -94,34 +94,34 @@ const CampaignLogistics=(()=>{
       check(u.reserve===undefined||typeof u.reserve==="boolean","Invalid reserve status for "+u.name+".");
       check(!u.reserve||u.remaining===0&&!u.damage,"Reserve troops must be off the board.");
       if(!u.remaining)check(u.world===player(s,u.player).home&&u.fleet===null,
-        "A depleted unit must await dispatch at home.");
+        fantasy?"A depleted regiment must await reinforcements in its home province.":"A depleted unit must await dispatch at home.");
       units.set(u.id,u);
     }
-    check(Array.isArray(s.convoys)&&s.convoys.length<=s.units.length,"Invalid convoy list.");
+    check(Array.isArray(s.convoys)&&s.convoys.length<=s.units.length,fantasy?"Invalid supply train list.":"Invalid convoy list.");
     const assigned=new Set();
     for(const c of s.convoys){
       const u=units.get(c?.unit);
-      check(u&&!u.remaining&&!assigned.has(u.id),"Dispatch each reserve or destroyed unit only once.");
+      check(u&&!u.remaining&&!assigned.has(u.id),fantasy?"Send each reserve or destroyed regiment only once.":"Dispatch each reserve or destroyed unit only once.");
       assigned.add(u.id);
       // Delayed convoys keep their original date and paid price even if a
       // destination falls, the recipient moves or a forge changes hands.
       check(world(s,c.world)&&(c.fleet===null||ship(s,c.fleet)?.player===u.player),
         "Invalid destination for "+u.name+".");
       check(between(c.arrival,(o.since??1)+o.delay,Math.min(s.round+o.delay,s.roundLimit)),
-        "Invalid convoy arrival date.");
-      check(between(c.cost,Math.max(1,missing(u)-1),missing(u)),"Invalid convoy cost.");
+        fantasy?"Invalid supply train arrival date.":"Invalid convoy arrival date.");
+      check(between(c.cost,Math.max(1,missing(u)-1),missing(u)),fantasy?"Invalid supply train cost.":"Invalid convoy cost.");
       const total=balance.get(u.player)+c.cost;
-      check(total<=maximum,"Invalid convoy balance.");
+      check(total<=maximum,fantasy?"Invalid supply train balance.":"Invalid convoy balance.");
       balance.set(u.player,total);
     }
     return true;
   }
 
   function blocker(s,c,p){
-    if(!secure(s,c.world,p))return "Secure a route from home and clear hostile troops and fleets.";
+    if(!secure(s,c.world,p))return s.game==="tow"?"Open a road from home and clear enemy troops from the field and settlement.":"Secure a route from home and clear hostile troops and fleets.";
     if(c.fleet!==null){
       const f=ship(s,c.fleet);
-      if(!f||f.player!==p||!f.hull||f.world!==c.world)return "The receiving fleet must be operational and in orbit here.";
+      if(!f||f.player!==p||!f.hull||f.world!==c.world)return s.game==="tow"?"The receiving warband must be in this province with cohesion remaining.":"The receiving fleet must be operational and in orbit here.";
     }
     return "";
   }
@@ -129,21 +129,21 @@ const CampaignLogistics=(()=>{
     check(p.rp>=price,"This order needs "+price+" RP. You have "+p.rp+".");
   }
   function order(s,a){
-    const p=player(s,s.turn),u=squad(s,a.unit);
-    check(u?.player===s.turn,"Choose one of your own units.");
+    const p=player(s,s.turn),u=squad(s,a.unit),fantasy=s.game==="tow";
+    check(u?.player===s.turn,fantasy?"Choose one of your own regiments.":"Choose one of your own units.");
     const pending=s.convoys.find(c=>c.unit===a.unit);
     if(a.type==="recall"){
-      check(pending,"This unit is not in transit.");
+      check(pending,fantasy?"This regiment is not travelling with a supply train.":"This unit is not in transit.");
       return ()=>{
         s.convoys=s.convoys.filter(c=>c!==pending);
         p.rp+=pending.cost;
         log(s,u.name+" recalled. Refunded "+pending.cost+" RP.");
       };
     }
-    check(!pending,"This unit is already in transit.");
-    check(!u.remaining,"Only reserves and destroyed units can be dispatched.");
+    check(!pending,fantasy?"This regiment is already on the road.":"This unit is already in transit.");
+    check(!u.remaining,fantasy?"Only reserves and destroyed regiments can join a supply train.":"Only reserves and destroyed units can be dispatched.");
     const arrival=s.round+s.operations.delay;
-    check(arrival<=s.roundLimit,"The convoy would arrive after the campaign ends.");
+    check(arrival<=s.roundLimit,fantasy?"The supply train would arrive after the campaign ends.":"The convoy would arrive after the campaign ends.");
     const c={unit:u.id,world:a.world,fleet:a.fleet??null,arrival,cost:cost(s,u)};
     const reason=blocker(s,c,p.id);
     check(!reason,reason);
@@ -152,7 +152,7 @@ const CampaignLogistics=(()=>{
       p.rp-=c.cost;
       s.convoys.push(c);
       const to=(c.fleet?ship(s,c.fleet).name+" at ":"")+world(s,c.world).name;
-      log(s,u.name+" dispatched to "+to+" for "+c.cost+" RP. Due in round "+arrival+".");
+      log(s,u.name+(fantasy?" joined a supply train bound for ":" dispatched to ")+to+" for "+c.cost+" RP. Due in round "+arrival+".");
     };
   }
   function begin(s){
@@ -175,8 +175,11 @@ const CampaignLogistics=(()=>{
       u.damage=null;
       u.world=c.fleet?null:c.world;
       u.fleet=c.fleet;
-      const to=(c.fleet?" aboard "+ship(s,c.fleet).name:"")+" at "+world(s,c.world).name;
-      log(s,u.name+" arrived"+to+" at full strength.");
+      const destination=world(s,c.world).name;
+      if(s.game==="tow"){
+        const target=c.fleet?ship(s,c.fleet).name+" at "+destination:"the garrison at "+destination;
+        log(s,u.name+" arrived at full strength and joined "+target+".");
+      }else log(s,u.name+" arrived"+(c.fleet?" aboard "+ship(s,c.fleet).name:"")+" at "+destination+" at full strength.");
       return false;
     });
   }

@@ -21,7 +21,7 @@ module.exports=async function campaignBattle(page,{publicBuild=false}={}){
   },options));
   const finish=async game=>{
     await action("finish");
-    assert.match(await buttons(".report-text").innerText(),/Ground total/);
+    assert.match(await buttons(".report-text").innerText(),game==="tow"?/Settlement total/:/Ground total/);
     if(game==="fifth"){
       const file=page.waitForEvent("download");
       await action("download");
@@ -51,12 +51,12 @@ module.exports=async function campaignBattle(page,{publicBuild=false}={}){
       return {source:u.id,name:i?name:"North watch",remaining:!i&&game==="fifth"?17:u.max,damage:null};
     });
     const opts={roster,opponent:"Devourers",mission:"The battle of Arcona",
-      briefing:"Our fleet has orbital control. The enemy still holds the citadel.",
+      briefing:game==="tow"?"We hold the field. The enemy still holds the citadel.":"Our fleet has orbital control. The enemy still holds the citadel.",
       ownBonus:2,enemyBonus:1,forces};
     await start(opts);
     await page.evaluate(()=>refreshDescriptions());
     assert.equal(await buttons(".battle-card").count(),forces.length);
-    assert.match(await buttons(".ground-brief").innerText(),/Ground total · 2 – 1 VP/);
+    assert.match(await buttons(".ground-brief").innerText(),game==="tow"?/Settlement total · 2 – 1 VP/:/Ground total · 2 – 1 VP/);
     const north=card("North watch");
     if(game==="fifth"){
       for(const width of [320,390,621,820,1280]){

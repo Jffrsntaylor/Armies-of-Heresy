@@ -82,7 +82,7 @@ module.exports=async function modesBrowser(p){
     await setup("roundLimit").fill("1");await setup("roundLimit").blur();
     await fit();await act("start");
     assert.equal((await state()).state.capital,"w2");
-    assert.match(await el(".cm-objective").innerText(),/Talassar/i);
+    assert.match(await el(".cm-objective").innerText(),game==="tow"?/Briarwood/i:/Talassar/i);
     await snapshot("defence-"+game);
     await act("end");await submit();await act("end");await submit();
     assert.equal((await state()).state.winner,"p1");

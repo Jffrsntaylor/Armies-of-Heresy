@@ -38,10 +38,10 @@ function scenario(){
   return {
     unchanged:JSON.stringify(state)===snapshot,
     classic:CampaignAtlas.ledger({})===""&&CampaignAtlas.markers({}).length===0,
-    icons:new Set(symbols.map(k=>CampaignAtlas.icon(k))).size,
+    icons:new Set(symbols.map(k=>CampaignAtlas.icon(k,state))).size,
     escaped:!ledger.includes("<Watch>")&&ledger.includes("&lt;Watch&gt;"),
     blocked:CampaignAtlas.ledger(cut).includes("Held"),
-    moved:CampaignAtlas.ledger(gone).includes("Karsk · Aboard "+ship.name),
+    moved:CampaignAtlas.ledger(gone).includes(c.worlds[0].name+(game==="tow"?" · With ":" · Aboard ")+ship.name),
     reserve:reserve.name,rp:state.players[0].rp
   };
 }
@@ -67,7 +67,7 @@ async function run(){
       const chart=page.locator("#cp-chart canvas");
       const caption=await chart.getAttribute("aria-label");
       assert.match(caption,/Holy relic present/);
-      assert.match(caption,/Orbital strike active/);
+      assert.match(caption,game==="tow"?/Siege bombardment active/:/Orbital strike active/);
       const standings=page.locator('[data-cp="page"][data-v="2"]');
       await standings.click();
       const ledger=page.locator(".cp-ledger");
@@ -94,8 +94,8 @@ async function run(){
       }
       await ledger.locator(".ca-convoy").tap();
       assert.equal(await page.inputValue("#cp-world"),"w0");
-      assert.match(await chart.getAttribute("aria-label"),/Muster depot active/);
-      assert.match(await chart.getAttribute("aria-label"),/1 inbound convoy/);
+      assert.match(await chart.getAttribute("aria-label"),game==="tow"?/Muster hall active/:/Muster depot active/);
+      assert.match(await chart.getAttribute("aria-label"),game==="tow"?/1 inbound supply train/:/1 inbound convoy/);
       await standings.click();await ledger.locator('.ca-relic[data-v="w1"]').tap();
       assert.equal(await page.inputValue("#cp-world"),"w1");
       assert.deepEqual(errors,[]);

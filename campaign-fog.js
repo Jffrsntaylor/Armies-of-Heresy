@@ -104,13 +104,15 @@ const CampaignFog=(()=>{
   const scanFields="world round turn fleets ground embarked";
   const interceptOn=5;
   function launchProbe(s,a){
-    check(s.ap>0,"You need 1 AP to launch a reconnaissance probe.");
-    check(probeTargets(s,a.fleet).includes(a.to),"Choose an unseen planet one route from an operational fleet you command.");
+    const fantasy=s.game==="tow";
+    check(s.ap>0,fantasy?"You need 1 AP to send scouts.":"You need 1 AP to launch a reconnaissance probe.");
+    check(probeTargets(s,a.fleet).includes(a.to),fantasy?"Choose an unseen province one road away from an active warband you command.":
+      "Choose an unseen planet one route from an operational fleet you command.");
     const next=structuredClone(s);
     next.ap--;
     const entry={round:s.round,player:s.turn,private:true};
     const destination=where(s,a.to).name;
-    const launch="Reconnaissance probe from "+ship(s,a.fleet).name+" to "+destination+". ";
+    const launch=(fantasy?"Scouts rode from ":"Reconnaissance probe from ")+ship(s,a.fleet).name+" to "+destination+". ";
     // One check per defended orbit. Only the referee rolls, never the
     // order payload. Interception must precede any sampling of contacts.
     const defenders=new Set(s.fleets.filter(f=>f.world===a.to&&f.hull>0&&f.player!==s.turn).map(f=>f.player));
@@ -118,12 +120,15 @@ const CampaignFog=(()=>{
     if(entry.probeRoll>=interceptOn){
       for(const player of defenders){
         next.log.push({round:s.round,player,private:true,
-          text:"Orbital patrols detected and shot down an enemy probe over "+destination+". Origin unknown."});
+          text:fantasy?"Our patrols intercepted enemy scouts in "+destination+". Their origin is unknown.":
+            "Orbital patrols detected and shot down an enemy probe over "+destination+". Origin unknown."});
       }
-      entry.text=launch+"Shot down before transmission. Interception roll "+entry.probeRoll+" (needed "+interceptOn+"+).";
+      entry.text=launch+(fantasy?"Enemy patrols intercepted the riders before they could report.":"Shot down before transmission.")+
+        " Interception roll "+entry.probeRoll+" (needed "+interceptOn+"+).";
     }else{
       remember(s,next,a.to);
-      entry.text=launch+recordProbe(next,a)+(entry.probeRoll?" Evaded interception on a roll of "+entry.probeRoll+".":"");
+      entry.text=launch+recordProbe(next,a)+(entry.probeRoll?
+        (fantasy?" The riders evaded enemy patrols on a roll of ":" Evaded interception on a roll of ")+entry.probeRoll+".":"");
     }
     next.log.push(entry);
     S.validate(next);
@@ -142,6 +147,11 @@ const CampaignFog=(()=>{
     // preserves earlier counts when a rescan or a visit supersedes it.
     (s.probes??=[]).push(scan);
     const count=(n,label)=>n+" "+label+(n===1?"":"s");
+    if(s.game==="tow"){
+      if(!scan.fleets&&!scan.ground&&!scan.embarked)return "The riders saw no enemy forces.";
+      return "The riders reported "+count(scan.fleets,"warband")+", "+count(scan.ground,"regiment")+
+        " in the settlement and "+count(scan.embarked,"regiment")+" in the field.";
+    }
     const summary=scan.fleets||scan.ground||scan.embarked?
       [count(scan.fleets,"fleet"),count(scan.ground,"ground unit"),count(scan.embarked,"embarked unit")].join(" · "):
       "No enemy forces detected";
@@ -282,16 +292,17 @@ const CampaignFog=(()=>{
     check(object(q)&&["id","color","home","rp","score"].every(k=>q[k]===p[k])&&
       JSON.stringify(q.deployWorlds)===JSON.stringify(p.deployWorlds),"Keep the host’s commander settings.");
     const original=ships(s,p.id),old=new Set(troops(s,p.id).map(u=>u.id));
-    check(Array.isArray(pick.fleets)&&pick.fleets.length===original.length,"Keep the original fleets.");
+    const fantasy=s.game==="tow";
+    check(Array.isArray(pick.fleets)&&pick.fleets.length===original.length,fantasy?"Keep the original warbands.":"Keep the original fleets.");
     for(const f of original){
       const next=pick.fleets.find(x=>x.id===f.id);
       check(next&&["player","name","max","hull","attack","armor"].every(k=>next[k]===f[k])&&
-        !next.boardedRound&&!next.fired,"Keep the original fleet ratings.");
+        !next.boardedRound&&!next.fired,fantasy?"Keep the original warband ratings.":"Keep the original fleet ratings.");
       f.world=next.world;
     }
     check(Array.isArray(pick.units)&&pick.units.length&&pick.units.every(u=>u.player===p.id&&
       (!owners.has(u.id)||owners.get(u.id)===p.id)&&
-      !u.omitted&&!u.battles&&!u.wins&&!u.damage&&u.remaining===(u.reserve?0:u.max)),"Deploy only your own units at full strength.");
+      !u.omitted&&!u.battles&&!u.wins&&!u.damage&&u.remaining===(u.reserve?0:u.max)),fantasy?"Deploy only your own regiments at full strength.":"Deploy only your own units at full strength.");
     const units=pick.units.map(u=>fields(u,"id source purchase name player world fleet max remaining points damage reserve"));
     s.units=s.units.filter(u=>u.player!==p.id).concat(units);
     p.name=q.name;p.roster=q.roster;p.omitted=q.omitted||[];
@@ -303,7 +314,7 @@ const CampaignFog=(()=>{
       const carrier=pick.relics.find(t=>t.id===r.id);
       if(carrier){
         check(carrier.name===r.name&&carrier.world===null&&units.some(u=>u.id===carrier.unit&&living(u)),
-          "Keep each relic with a deployed unit.");
+          fantasy?"Keep each relic with a deployed regiment.":"Keep each relic with a deployed unit.");
         r.unit=carrier.unit;assigned.add(r.id);
       }else{
         r.world=s.worlds.find(w=>"r-"+w.id===r.id).id;r.unit=null;
@@ -317,11 +328,11 @@ const CampaignFog=(()=>{
     check(!s.pointsLimit||army.reduce((n,u)=>n+u.points,0)<=s.pointsLimit,"Choose an army within the points limit.");
     const zone=S.zoneProblem(s,p);
     check(!zone,zone);
-    check(active.length,"Deploy at least one unit.");
+    check(active.length,s.game==="tow"?"Deploy at least one regiment.":"Deploy at least one unit.");
     if(s.mode==="defence"&&p.id===s.defender)
       check(where(s,s.capital).owner===p.id&&active.some(u=>u.world===s.capital),"Garrison the capital.");
     else if(s.mode==="defence"||s.mode==="boarding")
-      check(active.some(u=>u.fleet&&ship(s,u.fleet).hull),"Embark a unit on an active fleet.");
+      check(active.some(u=>u.fleet&&ship(s,u.fleet).hull),s.game==="tow"?"Assign a regiment to an active warband.":"Embark a unit on an active fleet.");
   }
   function assemble(initial,picks,partial=false){
     full(initial);
@@ -357,6 +368,13 @@ const CampaignFog=(()=>{
     const ownLost=b.own.reduce((n,u)=>n+u.remaining-(a.losses?.find(l=>l.id===u.id)?.remaining??u.remaining),0);
     const result=win?"Victory.":loss?"Defeat.":left?"Draw.":"Both forces wiped out.";
     const hull=boarding&&win?ship(s,a.enemy).hull-ship(next,a.enemy).hull:0;
+    if(s.game==="tow"){
+      const camps={bridge:"command tent",engines:"supply wagons",hangar:"horse lines"};
+      const lost=boarding?ship(s,a.fleet).hull-ship(next,a.fleet).hull:0;
+      return (boarding?"Raid on the "+camps[a.deck]+" at ":"Battle for the settlement of ")+w.name+". "+x+" vs "+y+" VP. "+result+
+        (hull?" Enemy lost "+hull+" cohesion.":"")+(lost?" Your warband lost "+lost+" cohesion.":"")+
+        (ownLost?" Friendly casualties "+ownLost+".":"");
+    }
     return (boarding?"Raid on the "+a.deck+" at ":"Battle for ")+w.name+". "+x+" vs "+y+" VP. "+result+
       (hull?" Enemy lost "+hull+" hull.":"")+(ownLost?" Friendly casualties "+ownLost+".":"");
   }
@@ -372,7 +390,7 @@ const CampaignFog=(()=>{
         check(text(a.text,420),"Enter a note up to 420 characters.");report=a.text.trim();
       }else{
         const u=next.units.find(u=>u.id===a.unit&&u.player===actor);
-        check(u&&text(a.name,70),"Choose a friendly unit and a name up to 70 characters.");
+        check(u&&text(a.name,70),s.game==="tow"?"Choose a friendly regiment and a name up to 70 characters.":"Choose a friendly unit and a name up to 70 characters.");
         report=u.name+" renamed "+a.name.trim()+".";u.name=a.name.trim();
       }
     }else{
@@ -395,7 +413,14 @@ const CampaignFog=(()=>{
       else if(a.type==="space"){
         const world=where(s,ship(s,a.fleet).world),mods=S.space(s,a);
         const x=a.die+mods.own,y=a.other+mods.enemy;
-        report="Orbit of "+world.name+". "+a.die+" + "+mods.own+" = "+x+" vs "+a.other+" + "+mods.enemy+
+        if(s.game==="tow"){
+          const tactics={broadside:"Charge",screen:"Shield wall",intercept:"Flank"};
+          const loser=x>y?a.enemy:a.fleet;
+          const lost=ship(s,loser).hull-ship(next,loser).hull;
+          report="Field battle at "+world.name+". "+tactics[a.tactic]+" "+a.die+" + "+mods.own+" = "+x+
+            " vs "+tactics[a.counter]+" "+a.other+" + "+mods.enemy+" = "+y+". "+
+            (x===y?"Draw. Both lose 1 cohesion.":(x>y?"Victory. The enemy":"Defeat. Your warband")+" lost "+lost+" cohesion and withdrew.");
+        }else report="Orbit of "+world.name+". "+a.die+" + "+mods.own+" = "+x+" vs "+a.other+" + "+mods.enemy+
           " = "+y+". "+(x===y?"Draw. Both lose 1 hull.":x>y?"Victory. Enemy driven off.":"Defeat. Your fleet withdrew.");
       }else report=events[0]?.text||"Order complete.";
     }

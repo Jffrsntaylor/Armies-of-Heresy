@@ -10,6 +10,10 @@
 .cm-plan svg{display:block;width:100%;cursor:pointer;color:#a1b5bd;background:radial-gradient(ellipse,#243849,#060d14)}
 .cm-plan [data-station]{stroke-width:1.25;fill:#0d151f}
 .cm-plan .cm-target{stroke:#ffe29d;stroke-width:2;fill:#93642b;filter:drop-shadow(0 0 3px #ffc753ab)}
+.cm-plan .cm-camp{color:#583619;stroke-width:1.4;background:radial-gradient(ellipse at 48% 50%,#f8e8be,#d6b475 78%,#c19a60)}
+.cm-plan .cm-camp [data-station]{stroke-width:1.6;fill:#edd6a3}
+.cm-plan .cm-camp .cm-target{stroke:#650f14;fill:#f9ba5d;stroke-width:2.1;filter:drop-shadow(1px 2px 2px #60200960)}
+.cm-camp+.cm-decks span{padding:5px 3px;text-align:center;line-height:1.15;min-height:50px;overflow-wrap:anywhere}
 .cm-decks{display:grid;grid-template-columns:repeat(3,minmax(0,1fr))}
 .cm-decks label{position:relative;margin:0;cursor:pointer}
 .cm-decks label+label{border-left:1px solid var(--rim)}

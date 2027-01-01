@@ -31,7 +31,8 @@
   const target=new URL(location.protocol==="file:"?"index.html":"./",location.href);
   const choice=new URLSearchParams(location.search).get("campaign");
   target.searchParams.set("campaign",["fifth","hh","tow"].includes(choice)?choice:"fifth");
-  if(new URLSearchParams(location.search).get("scenario")==="vesper")target.searchParams.set("scenario","vesper");
+  const scenario=new URLSearchParams(location.search).get("scenario");
+  if(scenario==="vesper"||choice==="tow"&&scenario==="greyford")target.searchParams.set("scenario",scenario);
   target.hash=location.hash;
   const workers=navigator.serviceWorker,statusText=document.getElementById("status");
   const retry=document.querySelector("button");

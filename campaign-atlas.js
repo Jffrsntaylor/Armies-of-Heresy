@@ -17,14 +17,22 @@ const CampaignAtlas=(()=>{
     convoy:"M2 6l6 6-6 6m7-12 6 6-6 6m7-12 6 6-6 6",
     relic:"M12 2l6 10-6 10-6-10Zm0 8v4M2 12h1m18 0h1M4 4l2 2m12 0 2-2M4 20l2-2m12 0 2 2"
   };
+  const heraldry={
+    probe:"M5 21Q5 12 11 6L10 2L14 5L17 2L17 7L22 13L20 16L15 14L16 21ZM2 16L5 9L10 6M5 12L13 9L19 15M14 8H15",
+    depot:"M2 11L12 3L22 11M5 9V21H19V9M10 21V15A2 2 0 0 1 14 15V21M2 21H22M12 3V1L18 2L12 4",
+    relay:"M6 22L8 12L5 9V5H8V8H11V5H14V8H17V5H20V9L17 12L19 22ZM8 12H17M12 15V18M12 5V1H18L16 3H12",
+    convoy:"M2 15V11Q2 4 7 4H14Q19 4 19 11V15H2M7 4Q12 4 12 11V15M2 11H19M19 15L22 18M9 18A3 3 0 1 1 3 18A3 3 0 1 1 9 18M19 18A3 3 0 1 1 13 18A3 3 0 1 1 19 18",
+    strike:"M3 20H21M6 20L12 10L17 20ZM5 4L19 15M3 2L5 4L8 2M17 14L16 17L20 19L22 15ZM11 4Q17 2 20 7M18 7H21V4"
+  };
   const paths=new Map();
-  const shape=key=>Object.hasOwn(symbols,key)?symbols[key]:symbols.none;
-  const icon=key=>`<svg class="icon ca-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${shape(key)}"/></svg>`;
-  function draw(ctx,key,x,y,size,color,inactive=false){
-    if(!paths.has(key))paths.set(key,new Path2D(shape(key)));
+  const shape=(key,game)=>game==="tow"&&Object.hasOwn(heraldry,key)?heraldry[key]:Object.hasOwn(symbols,key)?symbols[key]:symbols.none;
+  const icon=(key,s)=>`<svg class="icon ca-icon" aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.85" stroke-linecap="round" stroke-linejoin="round"><path d="${shape(key,s?.game)}"/></svg>`;
+  function draw(ctx,key,x,y,size,color,inactive=false,game=""){
+    const path=shape(key,game);
+    if(!paths.has(path))paths.set(path,new Path2D(path));
     ctx.save();ctx.translate(x-size/2,y-size/2);ctx.scale(size/24,size/24);
     ctx.lineJoin=ctx.lineCap="round";ctx.lineWidth=size<16?2.35:2.1;
-    ctx.strokeStyle=color;ctx.stroke(paths.get(key));
+    ctx.strokeStyle=color;ctx.stroke(paths.get(path));
     if(inactive){
       ctx.beginPath();ctx.moveTo(2,22);ctx.lineTo(22,2);
       ctx.strokeStyle="#0c1016";ctx.lineWidth=5;ctx.stroke();
@@ -36,7 +44,7 @@ const CampaignAtlas=(()=>{
   // The label and its accessible equivalent use the same state. A draft
   // world's optional relic name is not a marker until a relic is present.
   function markers(w){
-    const marks=[];
+    const marks=[],tow=w.game==="tow";
     if(w.fog){
       marks.push({key:"fog",color:"#acd9fa",text:"Fog of war · Forces hidden"});
       // Only use the dated report. Current counters and ownership tell
@@ -46,42 +54,42 @@ const CampaignAtlas=(()=>{
           r.fleets>=0&&r.units>=0&&r.fleets+r.units>0&&typeof r.commander==="string"&&r.commander.trim()){
         marks.push({key:"history",color:"#ffc26d",n:`R${r.round}·T${r.turn}`,
           text:`Last seen · Round ${r.round} · Turn ${r.turn} · ${r.commander} · `+
-            `${r.fleets} ${r.fleets===1?"fleet":"fleets"} · ${r.units} ${r.units===1?"unit":"units"}`});
+            `${r.fleets} ${tow?"warband":"fleet"}${r.fleets===1?"":"s"} · ${r.units} ${tow?"regiment":"unit"}${r.units===1?"":"s"}`});
       }
       const scan=w.scan;
       if(scan&&!scan.fleets&&!scan.ground&&!scan.embarked){
         marks.push({key:"probe",color:"#8eddd8",n:"R"+scan.round,
-          text:"Probe · Round "+scan.round+" · No enemy forces detected at launch"});
+          text:tow?"Scouts · Round "+scan.round+" · No enemy forces sighted":"Probe · Round "+scan.round+" · No enemy forces detected at launch"});
       }
       return marks;
     }
     if(typeof w.active!=="boolean")return marks;
     if(w.site&&w.site!=="none"){
-      const name=CampaignSupport.sites[w.site].name;
+      const name=CampaignSupport.sitesFor(w)[w.site].name;
       marks.push({key:w.site,color:w.active?"#88e7bd":"#bdb8ae",inactive:!w.active,
         text:name+(w.active?" active":" inactive")});
     }
     if(w.relic===true)marks.push({key:"relic",color:"#ffd16e",text:"Holy relic present"});
-    if(w.strike)marks.push({key:"strike",color:"#ff8c71",text:"Orbital strike active"});
+    if(w.strike)marks.push({key:"strike",color:"#ff8c71",text:tow?"Siege bombardment active":"Orbital strike active"});
     if(w.convoys)marks.push({key:"convoy",color:"#88d6ff",n:w.convoys,
-      text:w.convoys+(w.convoys===1?" inbound convoy":" inbound convoys")});
+      text:w.convoys+(tow?" inbound supply train":" inbound convoy")+(w.convoys===1?"":"s")});
     return marks;
   }
 
   function ledger(s){
     if(!s.operations)return "";
-    const L=CampaignLogistics,H=CampaignSupport;
+    const L=CampaignLogistics,H=CampaignSupport,tow=s.game==="tow";
     const projected=s.fog===true&&Array.isArray(s.sight);
     const escape=value=>String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
     const index=items=>new Map(items.map(item=>[item.id,item]));
     const worlds=index(s.worlds),units=index(s.units),fleets=index(s.fleets),players=index(s.players);
     const dot=p=>p&&/^#[0-9a-f]{6}$/i.test(p.color)?`<i class="cp-dot" style="--team:${p.color}"></i>`:"";
     const team=p=>p?dot(p)+escape(p.name):"Neutral";
-    const heading=(key,title,total)=>`<h3 class="cp-kicker">${icon(key)}${title}<span>${total}</span></h3>`;
+    const heading=(key,title,total)=>`<h3 class="cp-kicker">${icon(key,s)}${title}<span>${total}</span></h3>`;
     const empty=text=>`<small class="ca-empty">${text}</small>`;
     function entry(world,key,tone,title,status,info,detail=""){
       return `<button type="button" class="cp-unit ca-entry ca-${tone}" data-cp="go" data-v="${escape(world)}">
-        <span class="ca-stamp">${icon(key)}</span>
+        <span class="ca-stamp">${icon(key,s)}</span>
         <span><span class="ca-row"><strong>${escape(title)}</strong><b>${escape(status)}</b></span>
         <span class="ca-meta">${info}</span>${detail?"<small>"+escape(detail)+"</small>":""}</span>
         <span aria-hidden="true" class="ca-next">›</span></button>`;
@@ -89,23 +97,23 @@ const CampaignAtlas=(()=>{
     const income=s.players.filter(p=>!projected||p.id===s.viewer).map(p=>`<tr${p.id===s.turn?' class="ca-current"':""}>
       <th scope="row">${team(p)}</th><td>${p.rp}</td>${s.winner?"":"<td>+"+L.income(s,p.id)+"</td>"}</tr>`).join("");
     let html='<section class="cp-ledger" aria-label="Campaign operations">';
-    if(income)html+=`<h3 class="cp-kicker">${icon("depot")}${projected?"Your reinforcement points":"Reinforcement points"}</h3>
+    if(income)html+=`<h3 class="cp-kicker">${icon("depot",s)}${projected?"Your reinforcement points":"Reinforcement points"}</h3>
       <table aria-label="Reinforcement points by commander"><thead><tr>
       <th scope="col">Commander</th><th scope="col">RP</th>${s.winner?"":'<th scope="col">Next turn</th>'}
       </tr></thead><tbody>${income}</tbody></table>`;
 
     if(s.strikes?.length){
-      html+=heading("strike","Orbital strikes",s.strikes.length);
+      html+=heading("strike",tow?"Siege bombardments":"Orbital strikes",s.strikes.length);
       for(const a of s.strikes){
-        const aim=a.kind==="precision"?"Precision strike":"Salvo · rolled "+a.die;
-        html+=entry(a.world,"strike","strike",worlds.get(a.world).name,"+"+a.bonus+" ground VP",
+        const aim=a.kind==="precision"?(tow?"Aimed shot":"Precision strike"):(tow?"Barrage":"Salvo")+" · rolled "+a.die;
+        html+=entry(a.world,"strike","strike",worlds.get(a.world).name,"+"+a.bonus+(tow?" settlement VP":" ground VP"),
           team(players.get(a.player))+" · "+escape(fleets.get(a.fleet).name),
-          aim+" against "+players.get(a.enemy).name+" this turn. Maintain orbital control.");
+          aim+" against "+players.get(a.enemy).name+(tow?" this turn. Hold the field.":" this turn. Maintain orbital control."));
       }
     }
     const convoys=[...s.convoys].sort((a,b)=>a.arrival-b.arrival);
     if(!projected||s.viewer){
-      html+=heading("convoy",projected?"Your convoys":"Inbound convoys",convoys.length);
+      html+=heading("convoy",(projected?"Your ":"Inbound ")+(tow?"supply trains":"convoys"),convoys.length);
       if(!convoys.length)html+=empty("No reinforcements in transit.");
     }
     for(const c of convoys){
@@ -114,7 +122,7 @@ const CampaignAtlas=(()=>{
       const passed=c.arrival<s.round||c.arrival===s.round&&s.players.indexOf(p)<=s.players.indexOf(players.get(s.turn));
       const due=passed?(s.round<s.roundLimit?"Next turn":"No turns left"):"Round "+c.arrival;
       const status=blocked&&c.arrival<=s.round?"Held":due;
-      const dest=worlds.get(c.world).name+" · "+(c.fleet?fleets.get(c.fleet).name:"Surface");
+      const dest=worlds.get(c.world).name+" · "+(c.fleet?fleets.get(c.fleet).name:tow?"Garrison":"Surface");
       html+=entry(c.world,"convoy",blocked?"strike":"convoy",u.name,status,
         team(p)+" · "+escape(dest),c.cost+" RP"+(blocked?" · "+blocked:""));
     }
@@ -123,7 +131,7 @@ const CampaignAtlas=(()=>{
       html+=heading("relic",projected?"Known relics":"Holy relics",relics.length);
       for(const r of relics){
         const u=units.get(r.unit),planet=worlds.get(r.world).name;
-        const at=planet+(u?.fleet?" · Aboard "+fleets.get(u.fleet).name:" · Surface");
+        const at=planet+" · "+(u?.fleet?(tow?"With ":"Aboard ")+fleets.get(u.fleet).name:tow?"Settlement":"Surface");
         html+=entry(r.world,"relic","relic",r.name,u?"+1 Ld":"Unclaimed",escape(at),
           u?u.name+" · "+players.get(u.player).name+" · Morale tests only":"");
       }
@@ -131,10 +139,10 @@ const CampaignAtlas=(()=>{
     const sites=s.worlds.filter(w=>w.site&&w.site!=="none");
     const observed=w=>!projected||s.viewer&&w.owner===s.viewer||s.sight.includes(w.id);
     const active=new Set(sites.filter(w=>observed(w)&&L.active(s,w.id)).map(w=>w.id));
-    html+=heading("bastion","Installations",projected?sites.length:active.size+" / "+sites.length+" active");
-    if(!sites.length)html+=empty("This system has no installations.");
+    html+=heading("bastion",tow?"Landmarks":"Installations",projected?sites.length:active.size+" / "+sites.length+" active");
+    if(!sites.length)html+=empty(tow?"This realm has no landmarks.":"This system has no installations.");
     for(const w of sites){
-      const site=H.sites[w.site],operating=active.has(w.id);
+      const site=H.sitesFor(s)[w.site],operating=active.has(w.id);
       if(!observed(w)){
         html+=entry(w.id,w.site,"idle",w.name,"Unobserved",escape(site.name)+" · "+team(players.get(w.owner)),site.description);
         continue;

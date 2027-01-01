@@ -22,7 +22,7 @@ async function main(){
   const snap=name=>p.screenshot({path:".cache/operations-"+name+".png"});
   try{
     for(const game of ["fifth","hh","tow"]){
-      await p.goto(base+"?campaign="+game+"&scenario=vesper",{waitUntil:"commit"});
+      await p.goto(base+"?campaign="+game+"&scenario="+(game==="tow"?"greyford":"vesper"),{waitUntil:"commit"});
       await p.waitForSelector("#cp-dialog[open] [type=submit]",{timeout:100000});
       await fit();await submit();await p.waitForSelector(".op-pool");
       const original=await state();
@@ -37,8 +37,8 @@ async function main(){
       assert.equal((await state()).strikes[0].bonus,4);
       await act("undo");assert.equal((await state()).players[0].rp,6);
       await act("redo");await act("land");await submit();
-      await act("ground");assert.match(await p.innerText("#cp-dialog"),/Banner of the Ninth/);
-      assert.match(await p.innerText("#cp-dialog"),/Orbital strike adds 4 VP/);
+      await act("ground");assert.match(await p.innerText("#cp-dialog"),game==="tow"?/Banner of the White Hart/:/Banner of the Ninth/);
+      assert.match(await p.innerText("#cp-dialog"),game==="tow"?/Siege bombardment adds 4 VP/:/Orbital strike adds 4 VP/);
       await act("manual");await p.fill('#cp-dialog [name=other]',"5");await submit();await act("dismiss");
       assert.equal((await state()).worlds[1].owner,"p0");
       await act("logistics");await fit();await act("send-unit",reserve.id);

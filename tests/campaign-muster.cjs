@@ -512,7 +512,7 @@ for(const [game,db] of Object.entries(window.catalogues)){
         assert.throws(()=>submit(true),/Deploy/);
         place("world/w5");
         if(mode!=="conquest"){
-          const reason=mode==="boarding"?/boarding/:p.id===base.defender?/capital/:/invasion/;
+          const reason=mode==="boarding"?(game==="tow"?/raiding regiment/:/boarding/):p.id===base.defender?/capital/:/invasion/;
           assert.match(M.problem(submit(false),i),reason);
           assert.throws(()=>submit(true),reason);
         }

@@ -58,11 +58,31 @@ The appendix uses catalogue descriptions and labelled play summaries. It leaves 
 
 ![Imperial Guard transports above Vesper with an enemy fleet blocking the landing](assets/campaign-preview.png)
 
-Open **Campaign** beside the game tabs. Choose [40K fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow). Campaigns use original house rules for 2–4 players. Ground engagements use the game you selected. All players in a campaign use the same edition.
+Open **Campaign** beside the game tabs. Choose [40K fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow). Campaigns use original house rules for 2–4 players. Tabletop battles use the game you selected. All players in a campaign use the same edition.
 
 The setup screen lets you choose a game, start a campaign, paste an invitation or import a campaign file. **Your campaigns** shows all three editions saved in this browser. Choose **Resume** for a local game or **Rejoin** for a shared room. Use **Continue setup** to recover an unfinished setup in this tab.
 
-### Choose a campaign mode
+### The Old World
+
+[Play The Siege of Greyford](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow&scenario=greyford) to lead Bretonnia against the Warriors of Chaos. The Gilded Lances hold the field outside Greyford. Bombard the settlement, deploy the bearer of the Banner of the White Hart and fight for the smithy. Protect the supply road from Highmarch before the Ashen Host returns.
+
+![The Shattered Realms with Greyford contested by Bretonnia and the Warriors of Chaos](assets/realm-preview.jpg)
+
+Choose **New campaign → Realm** to set your season, map seed, roads, points and victory conditions. Under **Provinces**, name and place 3–12 settlements, choose terrain and assign landmarks. **Forces** sets each army’s home and starting provinces. **Deploy** assigns regiments to a marching warband, a garrison or the campaign reserve.
+
+* **Conquest** awards VP for provinces you hold free of enemy forces at round end.
+* **Capital defence** gives invaders until the last round to seize the capital with surviving regiments and drive its defenders from the settlement and field.
+* **Camp raids** awards 2 VP for a successful attack and 1 VP for repelling it. Raid the command tent to force a retreat, burn the supply wagons to break cohesion or scatter the horses to send the defending regiments home. Each raid has its own tabletop layout and three objectives in Battle Mode.
+
+A warband marches one road for 1 AP. Defeat rival warbands in a **Field battle** to open the way into the settlement. Charge beats Shield wall, Shield wall beats Flank and Flank beats Charge. A broken warband returns home to rally. **Deploy troops** captures an undefended settlement. Against a garrison, use **Fight** for a settlement battle. Holding the field grants support and allows a siege bombardment.
+
+Supply trains carry reserves along friendly roads. Muster halls add RP, smithies reduce costs, keeps protect settlements and watchtowers aid field battles. A holy standard grants +1 Leadership on morale checks when its bearer takes part.
+
+With **Fog of war** on, select a neighbouring province and **Send scouts** for 1 AP. A single automatic D6 roll of 5+ lets enemy patrols intercept your riders. Previous sightings keep their original dates. Successful reports are private.
+
+Existing Old World campaigns keep their rosters, positions, custom names and journal history. Older names and past orders can still use the original wording. The next sections use the equivalent space campaign terms for the other two editions.
+
+### 40K and Horus Heresy campaigns
 
 Choose **New campaign → System → Campaign mode**. Changing mode resets starting positions and control.
 
@@ -74,13 +94,13 @@ In Boarding actions or System defence, bring two opposing fleets with troops abo
 
 ### Try The Vesper Run
 
-Launch a separate two-player scenario in [fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth&scenario=vesper), [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh&scenario=vesper) or [The Old World](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=tow&scenario=vesper). The same scenario is available under **Campaigns**. Select **Start The Vesper Run**, then **Invite** before giving orders to let a friend bring their own army. With fog off, the journal keeps the original scenario briefing if you change forces.
+Launch a separate two-player scenario in [fifth edition](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=fifth&scenario=vesper) or [Horus Heresy](https://jffrsntaylor.github.io/Armies-of-Heresy/campaign.html?campaign=hh&scenario=vesper). The same scenario is available under **Campaigns**. Select **Start The Vesper Run**, then **Invite** before giving orders to let a friend bring their own army. With fog off, the journal keeps the original scenario briefing if you change forces.
 
 In fifth edition, *Resolute* controls orbit. Launch an **Orbital strike**, **Land troops** with the Conscripts carrying the Banner of the Ninth, and fight the garrison. Try **Morale check** in Battle Mode. If you take Vesper and keep the lane to Karsk clear, its forge cuts the price of sending Pask from 4 RP to 3. Use **Reinforcements** to send him to Vesper, then watch for *Nightfall* on the direct route from Morholt. An enemy fleet in orbit can hold up the convoy.
 
 ### Campaign operations
 
-These optional house rules work across all three editions and campaign modes. New setups include them by default. Turn them off under **System** for classic play. In a previous save, the active commander can select **Orders → Enable campaign operations** for everyone. This preserves positions, damage, scores and remaining actions. Export a copy first if you want to keep both versions.
+These optional house rules work across all three editions and campaign modes. New setups include them by default. Turn them off under **System** or **Realm** for classic play. In a previous save, the active commander can select **Orders → Enable campaign operations** for everyone. This preserves positions, damage, scores and remaining actions. Export a copy first if you want to keep both versions.
 
 * **System** sets the starting balance, income and convoy travel time. The defaults give each commander 6 reinforcement points (RP), 2 more at the start of each subsequent turn, and a one-round journey. Unspent RP carry over. An existing campaign receives its first income in the round after activation.
 * **Deploy → Location → Campaign reserve** holds a unit off the map. Under **Reinforcements** you can dispatch reserves and wiped units at full strength to a secure surface or a friendly ship stationed there. The journey takes 1–3 rounds. The route must be friendly and clear of hostile troops and fleets, including both endpoints. A blocked convoy or one whose ship has moved waits and retries each turn. Recall it for 1 AP to refund the original RP.
@@ -130,7 +150,7 @@ In Planetary conquest, **Standings** forecasts the end of the round. Only held w
 
 ### Fog of war
 
-The host can check **Fog of war** under **New campaign → System** or **Invite friends** before creating the room. It starts off and stays fixed for that game. All three editions and campaign modes support fog.
+The host can check **Fog of war** under **System**, **Realm** or **Invite friends** before creating the room. It starts off and stays fixed for that game. All three editions and campaign modes support fog.
 
 * At the last **Ready**, deployments lock. Each commander sees their own forces and contacts at planets where they have at least one surviving unit on the surface or an operational fleet in orbit. Both give sight of the surface, ships and embarked troops. An empty but operational fleet counts. Planet ownership, disabled ships, casualties, reserves and convoys give no sight on their own.
 * **Recon probe · 1 AP** scans an unseen planet one route from an operational fleet. Choose a target from the fleet’s orders or tap a neighbouring planet and select **Send probe**. Your fleet stays put. Every launch costs 1 AP, including a lost probe or an empty scan.
@@ -248,7 +268,7 @@ The [artwork notes](assets/ART.md) include the image prompts. Fonts are provided
 
 Run `node --test tests/campaign-state.cjs tests/campaign-modes.cjs tests/campaign-logistics.cjs tests/campaign-support.cjs tests/campaign-muster.cjs` for campaign rules and all-list coverage. With Playwright and Chrome installed, `node tests/campaign.cjs` runs the campaign from setup to victory. `node tests/campaign-battle.cjs` checks isolated ground deployments, reports and wounds. Both browser checks also run in the full desktop and Pages tests.
 
-Use `node tests/operations-browser.cjs` to play The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
+Use `node tests/realm.cjs` to check Old World setup, field battles, raids, mounted scouts and mobile controls. Use `node tests/operations-browser.cjs` to play The Siege of Greyford and The Vesper Run, `node tests/relic-battle.cjs` to check Leadership and morale, and `node tests/campaign-atlas.cjs` to check strategic markers, site effects and the Standings ledger.
 
 Use Node 24 to run `node --test tests/rooms.cjs` against an in-memory database. With Playwright and Chrome, run `node tests/modes-browser.cjs` for shipboard missions and defence, then `node tests/campaign-launch.cjs` after a public build to check offline upgrades. Run `node tests/fog.cjs --local` for offline handoff. The optional `node tests/lobby.cjs` checks joining, roster privacy, points limits, starting zones, hidden orders, concurrent deployments, readiness and handoff. Add `--fog` to the lobby test to check independent roster uploads and disjoint deployment areas. `node tests/live.cjs` checks shared play. `node tests/four-commanders.cjs` deploys four players simultaneously in Heresy and The Old World. `node tests/fog.cjs` checks three independent fog views and `node tests/fog-boarding.cjs` checks battle recovery and a covered seat. Run `node tests/probe.cjs` for private reconnaissance in a live room or add `--local` to check offline play. Live tests use temporary rooms on the deployed service, isolated browser profiles and synthetic armies.
 

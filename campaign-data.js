@@ -8,6 +8,13 @@ const CampaignData=(()=>{
   const palette=["#6dcaf1","#ff806a","#a0db87","#cc9cf8"];
   const types=["hive","ice","garden","forge","volcanic","ocean","desert","gas"];
   const names=["Karsk","Vesper","Talassar","Morholt","Ilex","Caligo","Gethsemane","Varda","Rime","Nacre","Vigil","Tyrian"];
+  // The fields shared by saved campaigns and live rooms stay stable.
+  // In the Old World they describe a province, its roads and its warbands.
+  const provinces=["Highmarch","Greyford","Briarwood","Thornhold","Ashfen","White Pass",
+    "Red Heath","Cinder Crag","Dunwall","Elmbridge","Stagwood","Iron Gate"];
+  const terrain={hive:"Walled city",ice:"Snow pass",garden:"Woodland",forge:"Mountain hold",
+    volcanic:"Badlands",ocean:"Riverlands",desert:"Heath",gas:"Marsh"};
+  const provinceTypes=["hive","ocean","garden","forge","gas","ice","desert","volcanic"];
   const starters={
     fifth:[
       ["Imperial Guard","Imperium","Company Command Squad","Infantry Platoon","Veteran Squad","Leman Russ Squadron"],
@@ -78,8 +85,9 @@ const CampaignData=(()=>{
     });
     return {key:raw.key,game,name:raw.name,side:raw.side,forces:[...raw.forces],limit:raw.limit,units};
   }
-  function fleet(p,index){
-    const first=["Resolute","Nightfall","Argent Wind","Last Oath"];
+  function fleet(p,index,game=p.roster?.game){
+    const first=game==="tow"?["Gilded Lances","Ashen Host","Wolf Guard","Oakbound"]:
+      ["Resolute","Nightfall","Argent Wind","Last Oath"];
     return {id:p.id+"f"+index,player:p.id,name:first[Number(p.id.slice(1))]+(index?" "+(index+1):""),
       world:p.home,max:4,hull:4,attack:2,armor:2};
   }
@@ -120,6 +128,19 @@ const CampaignData=(()=>{
   function arrange(c,layout){
     let random=c.seed>>>0;
     const next=()=>((random=(Math.imul(random,1664525)+1013904223)>>>0)/4294967296);
+    if(c.game==="tow"){
+      // A passable circuit keeps consecutive neighbours close on the flat
+      // chart. The irregular frontier varies with the selected map seed.
+      const frontier=[[-.91,.04],[-.39,-.69],[.47,-.82],[.93,-.06],[.43,.69],[-.42,.85]];
+      c.worlds.forEach((w,i)=>{
+        const a=Math.PI*(1+2*i/c.worlds.length);
+        const r=layout==="ring"?.92:.65+.35*next();
+        const [x,y]=c.seed===451&&layout==="spiral"&&c.worlds.length===6?frontier[i]:
+          [r*Math.cos(a),r*Math.sin(a)];
+        Object.assign(w,{x,y,z:0});
+      });
+      return;
+    }
     c.worlds.forEach((w,i)=>{
       const fixed=c.seed===451&&c.worlds.length===6&&layout==="spiral";
       const a=Math.PI*(1+2*(i+(layout==="ring"||fixed?0:(next()-.5)*.23))/c.worlds.length);
@@ -131,7 +152,7 @@ const CampaignData=(()=>{
     c.worlds.length=Math.min(c.worlds.length,count);
     while(c.worlds.length<count){
       const i=c.worlds.length;
-      c.worlds.push({id:"w"+i,name:names[i],type:types[i%8],value:i%3===0?1:i%3===1?3:2,
+      c.worlds.push({id:"w"+i,name:(c.game==="tow"?provinces:names)[i],type:(c.game==="tow"?provinceTypes:types)[i%8],value:i%3===0?1:i%3===1?3:2,
         defence:i%3===0?1:0,owner:null});
     }
     arrange(c,layout);pattern(c,routes);
@@ -158,14 +179,14 @@ const CampaignData=(()=>{
     const i=c.players.length;
     const available=c.worlds.filter(w=>!c.players.some(p=>p.home===w.id));
     const home=available.find(w=>!w.owner&&w.id!==c.capital)||available.find(w=>w.id!==c.capital)||available[0];
-    if(!home)throw Error("Add a world before adding another commander.");
+    if(!home)throw Error(c.game==="tow"?"Add a province before adding another commander.":"Add a world before adding another commander.");
     if(c.mode==="defence"&&home.id===c.capital){
       c.capital=c.players.find(p=>p.id===c.defender).home;
       c.worlds.find(w=>w.id===c.capital).owner=c.defender;
       garrisonCapital(c);
     }
     const p={id:"p"+i,color:palette[i],name:r.name.trim().slice(0,160)||"Commander "+(i+1),home:home.id};
-    const first=fleet(p,0);
+    const first=fleet(p,0,c.game);
     if(c.mode==="boarding")first.world=c.worlds[1].id;
     if(c.mode==="defence"){
       const lanes=approaches(c,c.capital);
@@ -205,7 +226,7 @@ const CampaignData=(()=>{
     if(mode==="defence"){
       if(!defender||!c.worlds.some(w=>w.id===capital))throw Error("Choose a defender and a capital.");
       if(c.players.some(p=>p!==defender&&p.home===capital))
-        throw Error("Choose a capital outside the invading players’ home worlds.");
+        throw Error(c.game==="tow"?"Choose a capital outside the invaders’ home provinces.":"Choose a capital outside the invading players’ home worlds.");
     }
     c.mode=mode;delete c.defender;delete c.capital;
     for(const w of c.worlds)w.owner=c.players.find(p=>p.home===w.id)?.id||null;
@@ -239,6 +260,6 @@ const CampaignData=(()=>{
     deploy(c,hot);
     return c;
   }
-  return {types,starter,cleanRoster,muster,fleet,place,resize,pattern,arrange,addPlayer,deploy,setMode,preset};
+  return {types,terrain,starter,cleanRoster,muster,fleet,place,resize,pattern,arrange,addPlayer,deploy,setMode,preset};
 })();
 if(typeof module!=="undefined")module.exports=CampaignData;
