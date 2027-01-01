@@ -306,11 +306,17 @@ async function main(){
       },{prefix,turn,round,ap},{polling:200})));
       await verify(guard,chaos);
     };
+    await world(guest,"w1");await inspectCargo(guest,"p0f0","p0u4");
+    // A private order advances the revision but leaves the guest's view
+    // unchanged. Wait through the next poll before checking their card.
+    const read=r=>r.url()===endpoint&&r.postDataJSON().op==="read";
+    const privateUpdate=guest.waitForResponse(async r=>read(r.request())&&r.ok()&&!!(await r.json()).snapshot?.fog);
     await act(host,"page",3);await act(host,"note");
     await host.fill('#cp-dialog [name="text"]',note);await submit(host);
     await host.locator("#cp-panel").filter({hasText:note}).waitFor();
     await act(host,"page",0);
-    await world(guest,"w1");await inspectCargo(guest,"p0f0","p0u4");
+    await privateUpdate;await guest.waitForRequest(read);
+    assert.match(await guest.innerText("#cp-dialog[open]"),/Amber Levy/);
     // The mover loses sight. The guest can still see Vesper, so their
     // history identifies a departure without a marker on the chart.
     const hostAtVesper=lost((await save(host)).state,"w1",false);

@@ -217,6 +217,13 @@ const Campaign=(()=>{
     const previous=s;
     const starting=root.classList.contains("cp-mustering")&&!lobby();
     const reveal=lobby()&&live.info().blind&&live.info().revealed&&root.classList.contains("cp-concealed");
+    // A private note or battle counter can advance the room revision while
+    // this commander sees exactly the same map. Keep their open report.
+    if(fogged()&&!starting&&!lobby()&&!encounter&&!data.encounter&&
+        JSON.stringify(previous)===JSON.stringify(data.state)){
+      refreshAccess();
+      return;
+    }
     leaveDisplacedBattle();
     const sharing=box.open&&$("#cp-invite")&&!starting;
     const picking=lobby()&&live.info().seat>=0&&!live.info().ready[live.info().seat]&&$("#cp-army-choice");
