@@ -19,7 +19,7 @@ const CampaignFog=(()=>{
     if(!ok)throw Error(message);
   }
   function full(s){
-    check(s?.fog===true&&s.viewer===undefined&&s.sight===undefined&&s.intel===undefined,"Use the referee’s full campaign.");
+    check(s?.fog===true&&s.viewer===undefined&&s.sight===undefined&&s.intel===undefined&&s.lastSeen===undefined,"Use the referee’s full campaign.");
     S.validate(s);
   }
   // The referee has no rulebooks or model profiles. The client also checks
@@ -36,6 +36,67 @@ const CampaignFog=(()=>{
     const seen=new Set(ships(s,id).filter(f=>f.hull).map(f=>f.world));
     for(const u of s.units)if(u.player===id&&u.world&&living(u))seen.add(u.world);
     return s.worlds.filter(w=>seen.has(w.id)).map(w=>w.id);
+  }
+
+  // Use the same contact boundary for both the live map and the moment a
+  // piece disappears. A sighting never contains a purchase or battle card.
+  function forces(s,viewer,seen){
+    const fleets=s.fleets.filter(f=>f.player===viewer||f.hull&&seen.has(f.world));
+    const afloat=new Set(fleets.filter(f=>f.hull).map(f=>f.id));
+    const units=s.units.filter(u=>u.player===viewer||living(u)&&(seen.has(u.world)||afloat.has(u.fleet)));
+    return {fleets,units};
+  }
+  const contactKey=r=>r.kind+":"+r.id;
+  const forceKeys=({fleets,units})=>new Set([...fleets.map(f=>"fleet:"+f.id),...units.map(u=>"unit:"+u.id)]);
+  const reportFields="kind id player name world fleet round turn cleared";
+  const reportKeys=new Set(reportFields.split(" "));
+  function remember(before,after){
+    // Keep one report per enemy and seat, even if that commander is
+    // disconnected. A previously lost contact never follows a hidden move.
+    // Only a loss witnessed on this order can retire the marker. Never
+    // consult the current condition of an already missing force.
+    const disabled=new Set(after.fleets.filter(f=>!f.hull).map(f=>f.id));
+    const inactive=forceKeys({fleets:after.fleets.filter(f=>!f.hull),
+      units:after.units.filter(u=>!living(u)||disabled.has(u.fleet))});
+    after.sightings=before.players.map(({id},i)=>{
+      const old=forces(before,id,new Set(visible(before,id)));
+      const sight=new Set(visible(after,id)),current=forceKeys(forces(after,id,sight));
+      const reports=new Map();
+      for(const r of before.sightings?.[i]||[]){
+        const key=contactKey(r);
+        if(!current.has(key))reports.set(key,{...r,cleared:r.cleared||sight.has(r.world)});
+      }
+      const orbits=new Map(old.fleets.map(f=>[f.id,f.world]));
+      function lost(piece,kind,world){
+        const key=kind+":"+piece.id;
+        if(piece.player===id||current.has(key))return;
+        // Use the PRE-order site, name, carrier and timestamp. Retreats,
+        // evacuations and simultaneous losses must not reveal destinations.
+        const r={kind,id:piece.id,player:piece.player,name:piece.name,world,
+          round:before.round,turn:before.turn,cleared:sight.has(world)||inactive.has(key)};
+        if(kind==="unit")r.fleet=piece.fleet;
+        reports.set(key,r);
+      }
+      for(const f of old.fleets)lost(f,"fleet",f.world);
+      for(const u of old.units)lost(u,"unit",u.world||orbits.get(u.fleet));
+      return [...reports.values()];
+    });
+  }
+  function validateReports(v){
+    // Pre-upgrade fog saves have no history. Never infer past deployments.
+    const reports=v.lastSeen??[];
+    check(v.sightings===undefined&&Array.isArray(reports)&&(v.viewer||!reports.length));
+    const used=forceKeys(v),index=id=>v.players.findIndex(p=>p.id===id);
+    for(const r of reports){
+      check(object(r)&&Object.keys(r).every(k=>reportKeys.has(k)));
+      check(["unit","fleet"].includes(r.kind)&&text(r.id,2048)&&!used.has(contactKey(r)));
+      check(r.player!==v.viewer&&owner(v,r.player)&&where(v,r.world)&&text(r.name,256));
+      check(r.kind==="unit"?r.fleet===null||text(r.fleet,2048):r.fleet===undefined);
+      check(Number.isInteger(r.round)&&r.round>0&&r.round<=v.round&&index(r.turn)>=0&&
+        (r.round<v.round||index(r.turn)<=index(v.turn)));
+      check(typeof r.cleared==="boolean"&&(r.cleared||!v.sight.includes(r.world)));
+      used.add(contactKey(r));
+    }
   }
 
   // Use explicit fields so old briefings, order payloads and deployment
@@ -72,10 +133,11 @@ const CampaignFog=(()=>{
     const v=fields(s,"name game seed star mode defender capital roundLimit target pointsLimit actions bonus attrition links round turn ap winner fog");
     Object.assign(v,{viewer,sight});
     v.worlds=s.worlds.map(w=>fields(w,"id name type x y z owner value defence site"));
-    v.fleets=s.fleets.filter(f=>f.player===viewer||f.hull&&seen.has(f.world))
+    const live=forces(s,viewer,seen);
+    v.lastSeen=viewer?(s.sightings?.[s.players.findIndex(p=>p.id===viewer)]||[]).map(r=>fields(r,reportFields)):[];
+    v.fleets=live.fleets
       .map(f=>fields(f,"id player name world hull max attack armor boardedRound fired"));
-    const afloat=new Set(v.fleets.filter(f=>f.hull).map(f=>f.id));
-    v.units=s.units.filter(u=>u.player===viewer||living(u)&&(seen.has(u.world)||afloat.has(u.fleet)))
+    v.units=live.units
       .map(u=>fields(u,"id source purchase name player world fleet max remaining points damage battles wins reserve"));
     v.players=s.players.map(p=>{
       const own=p.id===viewer;
@@ -99,6 +161,7 @@ const CampaignFog=(()=>{
       income:viewer?S.income(s,viewer):0
     };
     v.log=s.log.filter(e=>e.player===viewer&&e.private===true).map(e=>fields(e,"round player text"));
+    validateReports(v);
     return contacts(v);
   }
   function validateView(v){
@@ -107,6 +170,7 @@ const CampaignFog=(()=>{
     check(id===null||owner(v,id));
     const seen=visible(v,id),intel=v.intel;
     check(unique(v.sight)&&v.sight.length===seen.length&&seen.every(w=>v.sight.includes(w)));
+    validateReports(v);
     check(object(intel)&&unique(intel.supply)&&unique(intel.active)&&unique(intel.relay)&&
       Number.isInteger(intel.income)&&intel.income>=0&&intel.income<=240);
     check(intel.supply.every(w=>id&&where(v,w)?.owner===id)&&intel.active.every(w=>
@@ -192,6 +256,7 @@ const CampaignFog=(()=>{
       initial.units.every(u=>!u.battles&&!u.wins&&!u.damage&&(u.reserve||u.remaining===u.max)),"Deploy before play begins.");
     check(Array.isArray(picks)&&picks.length===initial.players.length,"Check the submitted commanders.");
     const s=structuredClone(initial);
+    delete s.sightings;
     s.log=[];
     const owners=new Map(s.units.map(u=>[u.id,u.player]));
     for(const [i,p] of s.players.entries())if(picks[i]!==null)place(s,p,structuredClone(picks[i]),owners);
@@ -258,6 +323,7 @@ const CampaignFog=(()=>{
       }else report=events[0]?.text||"Order complete.";
     }
     next.log.push({round:s.round,player:actor,text:report,private:true});
+    remember(s,next);
     S.validate(next);
     return next;
   }

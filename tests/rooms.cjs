@@ -38,6 +38,8 @@ test("Fog locks directly into personal maps and resolves orders only for the act
   require((process.env.PUBLIC_BUILD?"../dist/site/data/":"../data/")+"fifth.js");
   const db=window.catalogues.fifth,room="f".repeat(64),c=D.preset(db,"fifth");
   c.fog=true;
+  // Each fleet is the sole source of sight when the other one departs.
+  for(const u of c.units.filter(u=>u.player==="p1"))D.place(u,null,"p1f0");
   const s=S.create(c);
   for(const p of s.players){
     const cards=new Map(B.build(db,p.roster).map(u=>[u.id,u.key]));
@@ -76,11 +78,17 @@ test("Fog locks directly into personal maps and resolves orders only for the act
   assert.equal((await move("b",5,"w0")).status,403);
   const gone=await map(await move("a",5,"w0"),"p0");
   assert(!gone.state.fleets.some(f=>f.player==="p1"));
+  assert(gone.state.lastSeen.some(r=>r.id==="p1f0"&&r.world==="w1"&&!r.cleared&&r.round===1&&r.turn==="p0"));
+  assert.deepEqual((await map(await call("a","read"),"p0")).state.lastSeen,gone.state.lastSeen);
+  assert.deepEqual((await map(await call("c","read"),null)).state.lastSeen,[]);
   const rival=await map(await call("b","read"),"p1");
+  assert(rival.state.lastSeen.some(r=>r.id==="p0f0"&&r.world==="w1"&&r.cleared));
+  assert(!rival.state.lastSeen.some(r=>r.world==="w0"));
   assert(!rival.state.units.some(u=>u.player==="p0"));
   assert.deepEqual(rival.state.players[0].roster.units,[]);
   assert.equal((await move("a",5,"w1")).status,409);
   const contact=await map(await move("a",6,"w1"),"p0");
+  assert.deepEqual(contact.state.lastSeen,[]);
   assert(contact.state.fleets.some(f=>f.player==="p1"));
   const battle=await map(await call("a","battle",{rev:7,encounter:snapshot}),"p0");
   assert.equal(battle.encounter,snapshot);
@@ -93,6 +101,17 @@ test("Fog locks directly into personal maps and resolves orders only for the act
   const host=await call("a","read");
   assert.equal(host.write,false);
   await map(host,"p0");
+  const left=await map(await call("c","order",{rev:12,
+    order:await W.wrap(room,"order.12",{type:"move",fleet:"p1f0",to:"w0"})}),"p1");
+  assert(left.state.lastSeen.some(r=>r.player==="p0"&&r.turn==="p1"));
+  const freed=await map(await call("c","release",{rev:13,seat:1}),null);
+  assert.deepEqual(freed.state.lastSeen,[]);
+  const covered=await map(await call("a","read"),"p1");
+  assert.deepEqual(covered.state.lastSeen,left.state.lastSeen);
+  const recovered=await map(await call("b","claim",{rev:14,seat:1}),"p1");
+  assert.deepEqual(recovered.state.lastSeen,left.state.lastSeen);
+  const own=await map(await call("a","read"),"p0");
+  assert(own.state.lastSeen.some(r=>r.player==="p1")&&own.state.lastSeen.every(r=>r.player!=="p0"));
 });
 
 test("Lobby isolates lists by seat, requires confirmation, and locks them at host launch",async t=>{

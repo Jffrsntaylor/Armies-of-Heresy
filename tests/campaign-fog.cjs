@@ -138,7 +138,7 @@ test("Only visible Guard platoon sections keep their custom names when a contact
   assert.equal(B.build(fifth,raw.players[0].roster).find(u=>u.id===levy.source).max,20);
 });
 
-test("Contact appears on movement and disappears completely on departure without leaking the other commander's notes",()=>{
+test("Departure leaves only the last observed name, position and turn with no purchases or private notes",()=>{
   const c=draft();c.fleets[1].world="w1";c.fleets[1].name="Enemy vessel";
   let s=start(c);
   assert.equal(view(s,"p0").players[1].roster.units.length,0);
@@ -150,9 +150,92 @@ test("Contact appears on movement and disappears completely on departure without
   assert.doesNotMatch(JSON.stringify(view(s,"p1")),/PRIVATE/);
   assert.equal(s.ap,s.actions-1);
   s=play(s,move("w0"));
-  assert.doesNotMatch(JSON.stringify(view(s,"p0")),/Enemy vessel|card-p1/);
-  assert.doesNotMatch(JSON.stringify(view(s,"p1")),/Winter Levy|card-p0/);
+  const {lastSeen:ours,...ourMap}=view(s,"p0"),{lastSeen:theirs,...theirMap}=view(s,"p1");
+  assert.doesNotMatch(JSON.stringify(ourMap),/Enemy vessel|card-p1/);
+  assert.doesNotMatch(JSON.stringify(theirMap),/Winter Levy|card-p0|PRIVATE/);
+  assert.deepEqual(ours.find(r=>r.kind==="fleet"),{kind:"fleet",id:"p1f0",player:"p1",name:"Enemy vessel",
+    world:"w1",turn:"p0",round:1,cleared:false});
+  assert.deepEqual(theirs.find(r=>r.id==="p0u4"),{kind:"unit",id:"p0u4",player:"p0",name:"Winter Levy",
+    world:"w1",fleet:"p0f0",turn:"p0",round:1,cleared:true});
+  assert.deepEqual(view(s,null).lastSeen,[]);
+  assert.doesNotMatch(JSON.stringify([ours,theirs]),/card-p|PRIVATE|w0/);
   assert.throws(()=>F.order(s,space));
+});
+
+test("Unobserved movement and renames leave the sighting frozen until a new sweep or positive contact",()=>{
+  const c=draft("fifth",3);c.fleets[1].world="w1";
+  c.fleets[2].world="w4";
+  for(const u of c.units.filter(u=>u.player==="p2"))D.place(u,null,c.fleets[2].id);
+  D.place(squad(c,"p1u3"),"w1");
+  const jump=to=>({type:"move",fleet:"p1f0",to});
+  let s=play(start(c),move("w1"),move("w0"));
+  const reports=view(s,"p0").lastSeen;
+  assert.equal(reports.length,9);
+  assert.equal(reports.find(r=>r.id==="p1u3").fleet,null);
+  assert.equal(reports.find(r=>r.id==="p1u4").fleet,"p1f0");
+  assert(reports.every(r=>!r.cleared));
+  s=play(s,end,{type:"rename",unit:"p1u4",name:"SECRET TITLE"},jump("w2"));
+  assert.deepEqual(view(s,"p0").lastSeen,reports);
+  assert.doesNotMatch(JSON.stringify(view(s,"p0")),/SECRET TITLE/);
+  assert(!view(s,"p2").lastSeen.some(r=>r.world==="w1"));
+  const another=play(save(s),end,end,move("w1"));
+  assert(view(another,"p0").units.some(u=>u.id==="p1u3"));
+  const swept=view(another,"p0").lastSeen;
+  assert.equal(swept.length,8);
+  assert(swept.every(r=>r.cleared&&r.world==="w1"&&r.round===1&&r.turn==="p0"));
+  s=play(another,move("w0"));
+  const latest=view(s,"p0").lastSeen;
+  assert.equal(latest.filter(r=>r.cleared).length,8);
+  assert.equal(latest.find(r=>!r.cleared).round,2);
+  s=play(s,move("w2"));
+  assert.equal(view(s,"p0").lastSeen.length,1);
+  assert.equal(squad(view(s,"p0"),"p1u4").name,"SECRET TITLE");
+  s=play(s,end,jump("w1"));
+  const left=view(s,"p0").lastSeen;
+  assert.equal(left.length,9);
+  assert(left.filter(r=>r.world==="w2").every(r=>r.round===2&&r.turn==="p1"&&r.cleared));
+  assert.equal(left.find(r=>r.id==="p1u4").name,"SECRET TITLE");
+});
+
+test("Two sides wiped out simultaneously leave no active last-known marker",()=>{
+  const c=draft();
+  D.place(squad(c,"p0u4"),"w1");D.place(squad(c,"p1u1"),"w1");
+  const both=play(start(c),{type:"ground",world:"w1",enemy:"p1",own:1,other:1,
+    losses:["p0u4","p1u1"].map(id=>({id,remaining:0,damage:null}))});
+  for(const p of both.players){
+    const v=view(both,p.id);
+    assert(!v.sight.includes("w1"));
+    assert.equal(v.lastSeen.length,1);
+    assert.equal(v.lastSeen[0].cleared,true);
+  }
+  const boarding=draft("fifth",2,"boarding");
+  for(const f of boarding.fleets)f.hull=1;
+  for(const f of boarding.fleets)f.armor=2;
+  const wrecks=play(start(boarding),{...space,tactic:"screen",counter:"screen",die:3,other:3});
+  assert(wrecks.fleets.every(f=>!f.hull));
+  for(const p of wrecks.players)assert(view(wrecks,p.id).lastSeen.every(r=>r.cleared));
+});
+
+test("A sighting is personal and cannot become a target, a future sighting or a container for hidden data",()=>{
+  const c=draft();c.fleets[1].world="w1";
+  const s=play(start(c),move("w1"),move("w0")),v=view(s,"p0");
+  for(const edit of [
+    r=>r.player="p0",r=>r.world="w0",r=>r.turn="p1",r=>r.round=2,r=>r.cleared=0,
+    r=>r.box="PRIVATE",r=>r.kind="convoy",r=>r.world="unknown",r=>r.name=""
+  ]){
+    const changed=save(v);edit(changed.lastSeen[0]);
+    assert.throws(()=>F.validateView(changed));
+  }
+  const observer=view(s,null);observer.lastSeen=v.lastSeen;
+  assert.throws(()=>F.validateView(observer));
+  assert.throws(()=>F.order(s,space));
+  assert.throws(()=>F.order(s,{type:"ground",world:"w1",enemy:"p1",own:1,other:1}));
+  const legacy=save(v);delete legacy.lastSeen;
+  assert(F.validateView(legacy));
+  const old=save(s);delete old.sightings;
+  assert.deepEqual(view(old,"p0").lastSeen,[]);
+  assert.deepEqual(view(play(old,move("w1"),move("w0")),"p0").lastSeen,v.lastSeen);
+  assert.deepEqual(view(F.assemble({...start(c),sightings:s.sightings},[null,null]),"p0").lastSeen,[]);
 });
 
 test("Orbital and boarding reports keep scores while concealing retreats, deck evacuations and enemy destinations",()=>{
@@ -170,7 +253,11 @@ test("Orbital and boarding reports keep scores while concealing retreats, deck e
     }
   }
   const lost=play(s,{...space,die:1,other:6});
-  assert.doesNotMatch(JSON.stringify(view(lost,"p0")),/Enemy vessel/);
+  const {lastSeen,...live}=view(lost,"p0");
+  assert.doesNotMatch(JSON.stringify(live),/Enemy vessel/);
+  assert.equal(lastSeen.find(r=>r.kind==="fleet").name,"Enemy vessel");
+  assert(lastSeen.every(r=>r.world==="w1"&&!r.cleared));
+  assert(view(lost,"p1").lastSeen.every(r=>r.world==="w1"&&r.cleared));
   assert.match(view(lost,"p0").log.at(-1).text,/Defeat/);
 });
 

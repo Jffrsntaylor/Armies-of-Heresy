@@ -11,8 +11,11 @@ const endpoint="https://armies-of-heresy-rooms.elegantstoat64.chatgpt.site/v1";
 const act=(p,a,v)=>p.locator('[data-cp="'+a+'"]'+(v===undefined?"":'[data-v="'+v+'"]')+':visible').first().click();
 const submit=p=>p.click("#cp-dialog[open] [type=submit]");
 const world=(p,id)=>p.selectOption("#cp-world",id);
+async function move(p,fleet,from,to){
+  await world(p,from);await act(p,"move",fleet);await act(p,"travel",fleet+":"+to);
+}
 const fit=async p=>assert.deepEqual(await p.evaluate(()=>Array.from(document.querySelectorAll(
-  "#campaign,#cp-head,#cp-layout,#cp-panel,#cp-foot,.cp-lobby,.cp-lobby-seat,#cp-live,#cp-dialog[open],#cp-dialog[open] .cp-content"))
+  "#campaign,#cp-head,#cp-layout,#cp-panel,#cp-foot,.cp-lobby,.cp-lobby-seat,.cp-sightings,#cp-live,#cp-dialog[open],#cp-dialog[open] .cp-content"))
   .filter(x=>x.scrollWidth>x.clientWidth+1).map(x=>x.id||x.className)),[]);
 const prefix="armies-of-heresy.campaign.v1.";
 const save=p=>p.evaluate(k=>JSON.parse(localStorage[k+sessionStorage[k+"open.id"]]),prefix);
@@ -21,6 +24,43 @@ const calls={
   p1u0:"Scarlet Sentry",p1u1:"Sable Cargo",p1u2:"Glass Sentinel",p1u7:"Dawn Reserve"
 };
 const note="Quiet signal seven";
+
+// Build the complete expected history from a commander's last live view.
+// Only identity, position and time may survive. No roster or damage data.
+function lost(s,world,cleared){
+  const reports=[];
+  for(const piece of [...s.fleets,...s.units]){
+    if(piece.player===s.viewer)continue;
+    const {id,name,player,fleet}=piece;
+    if((piece.world||s.fleets.find(f=>f.id===fleet)?.world)!==world)continue;
+    const report={id,name,player,world,round:s.round,turn:s.turn,cleared};
+    reports.push(fleet===undefined?{...report,kind:"fleet"}:{...report,kind:"unit",fleet});
+  }
+  assert(reports.length>0);
+  return reports;
+}
+const byId=(a,b)=>a.id.localeCompare(b.id);
+async function report(p,site,marker,round,turn,cleared){
+  await act(p,"page",1);
+  const sightings=p.locator("#cp-panel .cp-sightings");
+  const labels=await sightings.allInnerTexts();
+  assert.match(labels.join(" "),marker);
+  const stamp=new RegExp("Round "+round+"\\s*·\\s*Turn "+turn,"i");
+  assert.match(labels.join(" "),stamp);
+  assert.equal(await sightings.locator("[data-cp=inspect]").count(),0);
+  await fit(p);
+  await sightings.locator('[data-cp=go][data-v="'+site+'"]').first().click();
+  assert.equal(await p.inputValue("#cp-world"),site);
+  const orders=(await sightings.allInnerTexts()).join(" ");
+  const caption=await p.getAttribute("#cp-chart canvas","aria-label");
+  if(cleared){
+    assert.doesNotMatch(orders,marker);assert.doesNotMatch(caption,/Last seen/i);
+  }else{
+    assert.match(orders,marker);assert.match(orders,stamp);
+    assert.match(caption,/Fog of war/i);assert.match(caption,/Last seen/i);assert.match(caption,stamp);
+  }
+  await fit(p);
+}
 
 // Give each piece a known location without relying on the app's visibility
 // algorithm. A Guard outpost on Morholt tests the rival's home world.
@@ -99,14 +139,31 @@ async function localBattle(p){
   await p.reload();await handoff(p);
   await world(p,"w3");
   assert.match(await p.getAttribute("#cp-chart canvas","aria-label"),/Fog of war/);
+  await move(p,"p1f0","w1","w3");
+  await report(p,"w1",/Amber Levy/,1,2,false);
+  await p.reload();await handoff(p);
+  await report(p,"w1",/Resolute/,1,2,false);
+  await move(p,"p1f0","w3","w1");
+  await report(p,"w3",/Jade Outpost/,1,2,false);
+  await world(p,"w1");
+  assert.doesNotMatch(await p.getAttribute("#cp-chart canvas","aria-label"),/Last seen/i);
+  await act(p,"page",1);
+  assert.doesNotMatch((await p.locator(".cp-sightings").allTextContents()).join(" "),/Amber Levy|Resolute/);
+  await p.selectOption('#cp-panel [name="filter"]',{label:"Last known positions"});
+  assert.match(await p.innerText("#cp-panel .cp-sightings"),/Jade Outpost/);
+  assert.equal(await p.locator("#cp-panel [data-cp=inspect]").count(),0);
+  await fit(p);
   assert.equal(requests,0);
-  console.log("Local fog, Guard ground combat, casualty persistence, handoff, reload and no room traffic passed.");
+  console.log("Local fog, Guard ground combat, casualty persistence, handoff, dated sightings, reload and no room traffic passed.");
 }
 
-function expected(viewer,guard,chaos){
-  const sight=[...new Set(viewer==="p0"?[guard,"w3"]:viewer==="p1"?[chaos,"w1","w2"]:[])].sort();
+function expected(viewer,guard,chaos,embarked){
+  const locations=viewer==="p0"?[guard,"w3"]:viewer==="p1"?[chaos,"w2"]:[];
+  if(viewer==="p1"&&!embarked)locations.push("w1");
+  const sight=[...new Set(locations)].sort();
   const units=[],fleets=[],purchases=[new Set(),new Set()];
-  const ground={p0u0:"w3",p1u0:"w1",p1u2:"w2",p1u3:"w1",p1u4:"w1",p1u5:"w1",p1u6:"w1"};
+  const ground={p0u0:"w3",p1u2:"w2"};
+  if(!embarked)for(const n of [0,3,4,5,6])ground["p1u"+n]="w1";
   for(const [i,orbit] of [guard,chaos].entries()){
     const player="p"+i;
     if(sight.includes(orbit))fleets.push([player+"f0",orbit]);
@@ -121,21 +178,26 @@ function expected(viewer,guard,chaos){
   return {sight,units,fleets,purchases};
 }
 
-async function check(p,viewer,guard,chaos){
+async function check(p,viewer,guard,chaos,embarked=false,reports=[]){
   const local=await save(p),s=local.state;
   assert.equal(s.fog,true);assert.equal(s.viewer,viewer);
   assert.equal(s.worlds.find(w=>w.id==="w3").owner,"p1");
-  const {sight,units,fleets,purchases}=expected(viewer,guard,chaos);
+  const {sight,units,fleets,purchases}=expected(viewer,guard,chaos,embarked);
   assert.deepEqual(s.sight.slice().sort(),sight);
   assert.deepEqual(s.units.map(u=>u.id).sort(),units);
   assert.deepEqual(s.fleets.map(f=>[f.id,f.world]).sort(),fleets);
   for(const [i,player] of s.players.entries()){
     assert.equal(player.roster?.units?.length||0,purchases[i].size);
   }
-  const snapshot=JSON.stringify(local);
+  assert.deepEqual(s.lastSeen.slice().sort(byId),reports.slice().sort(byId));
+  assert(!Object.hasOwn(s,"sightings"));
+  const snapshot=JSON.stringify({...local,state:{...s,lastSeen:undefined}});
   for(const [id,label] of Object.entries(calls)){
     if(!units.includes(id))assert(!snapshot.includes(label),"Save retained an out-of-sight unit "+id);
     else assert.equal(s.units.find(u=>u.id===id).name,label);
+  }
+  for(const [id,name] of [["p0f0","Resolute"],["p1f0","Nightfall"]]){
+    if(!fleets.some(([fleet])=>fleet===id))assert(!snapshot.includes(name),"Save retained an out-of-sight fleet "+id);
   }
   if(viewer!=="p0")assert(!snapshot.includes(note));
   assert(s.log.every(e=>e.player===viewer),"Journal contained another player's orders");
@@ -154,9 +216,23 @@ async function inspectCargo(p,ship,id){
 
 async function noContact(p,pattern){
   assert(!await p.isVisible("#cp-dialog[open]"),"Contact dialog remained open after withdrawal");
+  const {lastSeen}=(await save(p)).state;
   for(const tab of [1,2,3,0]){
     await act(p,"page",tab);
-    assert.doesNotMatch(await p.innerText("#cp-panel"),pattern);
+    const history=p.locator("#cp-panel .cp-sightings");
+    const selected=await p.inputValue("#cp-world");
+    const allowed=lastSeen.filter(r=>tab===1||tab===0&&r.world===selected&&!r.cleared);
+    const text=(await history.allTextContents()).join(" ");
+    if(!allowed.length)assert.equal(await history.count(),0);
+    for(const label of [...Object.values(calls),"Resolute","Nightfall",note]){
+      if(!allowed.some(r=>r.name===label))assert(!text.includes(label),"Unexpected contact in history: "+label);
+    }
+    const current=await p.locator("#cp-panel").evaluate(panel=>{
+      const copy=panel.cloneNode(true);
+      for(const history of copy.querySelectorAll(".cp-sightings"))history.remove();
+      return copy.textContent;
+    });
+    assert.doesNotMatch(current,pattern);
     await fit(p);
   }
   await act(p,"library");
@@ -198,7 +274,9 @@ async function main(){
     await guest.click("#cp-foot [data-cp=ready]");
     await host.waitForSelector('.cp-lobby-seat[data-seat="1"][data-ready="true"]');
     await host.click("#cp-foot [data-cp=ready]");
-    const verify=(guard,chaos)=>Promise.all(pages.map((p,i)=>check(p,["p0","p1",null][i],guard,chaos)));
+    let embarked=false;
+    const reports=[[],[],[]];
+    const verify=(guard,chaos)=>Promise.all(pages.map((p,i)=>check(p,["p0","p1",null][i],guard,chaos,embarked,reports[i])));
     for(const p of pages)await p.waitForSelector('.cp-lobby[data-fog="true"][data-revealed="true"]');
     await verify("w1","w1");
     assert.equal(await watcher.locator(".cl-manifest,.cl-count").count(),0);
@@ -228,46 +306,74 @@ async function main(){
       },{prefix,turn,round,ap},{polling:200})));
       await verify(guard,chaos);
     };
-    const move=async(p,from,to)=>{
-      const fleet=p===host?"p0f0":"p1f0";
-      await world(p,from);await act(p,"move",fleet);await act(p,"travel",fleet+":"+to);
-    };
     await act(host,"page",3);await act(host,"note");
     await host.fill('#cp-dialog [name="text"]',note);await submit(host);
     await host.locator("#cp-panel").filter({hasText:note}).waitFor();
     await act(host,"page",0);
     await world(guest,"w1");await inspectCargo(guest,"p0f0","p0u4");
-    await move(host,"w1","w0");await sync("p0",1,4,"w0","w1");
+    // The mover loses sight. The guest can still see Vesper, so their
+    // history identifies a departure without a marker on the chart.
+    const hostAtVesper=lost((await save(host)).state,"w1",false);
+    const guestAtVesper=lost((await save(guest)).state,"w1",true);
+    reports[0]=hostAtVesper;reports[1]=guestAtVesper;
+    await move(host,"p0f0","w1","w0");await sync("p0",1,4,"w0","w1");
     await noContact(guest,/Amber Levy|Resolute|Jade Outpost|Quiet signal seven/);
     await noContact(host,/Scarlet Sentry|Nightfall|Glass Sentinel|Sable Cargo/);
+    await report(host,"w1",/Scarlet Sentry/,1,1,false);
+    await report(guest,"w1",/Amber Levy/,1,1,true);
+    reports[0]=[];reports[1]=[];
+    await move(host,"p0f0","w0","w1");await sync("p0",1,3,"w1","w1");
     await world(host,"w1");
-    assert.match(await host.getAttribute("#cp-chart canvas","aria-label"),/Fog of war/);
-    await move(host,"w0","w1");await sync("p0",1,3,"w1","w1");
-    await world(host,"w1");
-    assert.doesNotMatch(await host.getAttribute("#cp-chart canvas","aria-label"),/Fog of war/);
+    assert.doesNotMatch(await host.getAttribute("#cp-chart canvas","aria-label"),/Fog of war|Last seen/i);
     await inspectCargo(host,"p1f0","p1u1");await act(host,"dismiss");
     // The Guard lose and retreat to Karsk. The opponent cannot see that
     // destination, even in the battle report or after rejoining the room.
     await act(host,"duel");
     for(const [name,value] of Object.entries({die:"1",other:"6",tactic:"screen",counter:"screen"}))
       await host.selectOption('#cp-dialog [name="'+name+'"]',value);
+    reports[0]=hostAtVesper;reports[1]=guestAtVesper;
     await submit(host);await sync("p0",1,2,"w0","w1");
     if(await host.isVisible("#cp-dialog[open]"))await act(host,"dismiss");
     assert.equal((await save(host)).state.fleets.find(f=>f.id==="p0f0").hull,2);
     assert(!JSON.stringify((await save(guest)).state.log).includes("Karsk"));
-    await guest.reload();await guest.waitForSelector("#cp-live[data-online=true]");
-    await check(guest,"p1","w0","w1");
+    await Promise.all([host,guest].map(async p=>{
+      await p.reload();await p.waitForSelector("#cp-live[data-online=true]");
+    }));
+    await verify("w0","w1");
+    await report(host,"w1",/Sable Cargo/,1,1,false);
     assert(!JSON.stringify((await save(guest)).state.log).includes("Karsk"));
     console.log("Moving and a lost orbital duel cleared enemy cargo, unit details and journal traces. Returning to orbit restored contact.");
     await act(host,"end");await submit(host);await sync("p1",1,5,"w0","w1");
-    await move(guest,"w1","w3");await sync("p1",1,4,"w0","w3");
+    // Both hidden embarkation and movement must preserve the old site,
+    // carrier, round and turn in the Guard's view.
+    await world(guest,"w1");await act(guest,"embark","p1f0");await submit(guest);
+    embarked=true;await sync("p1",1,4,"w0","w1");
+    await move(guest,"p1f0","w1","w2");await sync("p1",1,3,"w0","w2");
+    await act(guest,"end");await submit(guest);await sync("p0",2,5,"w0","w2");
+    await report(host,"w1",/Scarlet Sentry/,1,1,false);
+    // Re-scout the empty planet. Leaving it again must not revive ghosts.
+    reports[0]=hostAtVesper.map(r=>({...r,cleared:true}));
+    await move(host,"p0f0","w0","w1");await sync("p0",2,4,"w1","w2");
+    await report(host,"w1",/Sable Cargo/,1,1,true);
+    await move(host,"p0f0","w1","w0");await sync("p0",2,3,"w0","w2");
+    await report(host,"w1",/Nightfall/,1,1,true);
+    console.log("Private reports survived reload and hidden moves. Scouting Vesper cleared the last-known positions.");
+    // Contact elsewhere supersedes old reports. A subsequent withdrawal
+    // creates a new timestamp on both sides, with opposite visibility.
+    await act(host,"end");await submit(host);await sync("p1",2,5,"w0","w2");
+    reports[0]=[];
+    await move(guest,"p1f0","w2","w3");await sync("p1",2,4,"w0","w3");
     await world(guest,"w3");
     assert.match(await guest.innerText("#cp-panel"),/Jade Outpost/);
     await world(host,"w3");await inspectCargo(host,"p1f0","p1u1");
-    await move(guest,"w3","w1");await sync("p1",1,3,"w0","w1");
+    reports[0]=lost((await save(host)).state,"w3",true);
+    reports[1]=guestAtVesper.concat(lost((await save(guest)).state,"w3",false));
+    await move(guest,"p1f0","w3","w2");await sync("p1",2,3,"w0","w2");
     await noContact(host,/Nightfall|Sable Cargo|Glass Sentinel/);
     await noContact(watcher,/Nightfall|Resolute|Jade Outpost|Sable Cargo|Quiet signal seven/);
-    await act(guest,"end");await submit(guest);await sync("p0",2,5,"w0","w1");
+    await report(host,"w3",/Sable Cargo/,2,2,true);
+    await report(guest,"w3",/Jade Outpost/,2,2,false);
+    await act(guest,"end");await submit(guest);await sync("p0",3,5,"w0","w2");
     await act(host,"share-room");await act(host,"close-room");await submit(host);
     await guest.waitForSelector("#cp-dialog[open] h2:text-is('Live play ended')");
     closed=true;assert.deepEqual(errors,[]);

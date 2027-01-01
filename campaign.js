@@ -779,6 +779,51 @@ const Campaign=(()=>{
     paint(true);
     if(draft)saveCampaign();
   }
+  // Historical reports are display-only. Never mix them into live unit
+  // lists, troop totals, combat options or the movement planner.
+  const turnNumber=r=>s.players.findIndex(p=>p.id===r.turn)+1;
+  const recentFirst=(a,b)=>b.round-a.round||turnNumber(b)-turnNumber(a);
+  const sightings=()=>fogged()&&s.viewer?s.lastSeen||[]:[];
+  function lastContact(id){
+    if(inSight(id))return;
+    const reports=sightings().filter(r=>!r.cleared&&r.world===id);
+    if(!reports.length)return;
+    const latest=reports.sort(recentFirst)[0];
+    const fleets=reports.filter(r=>r.kind==="fleet").length;
+    return {round:latest.round,turn:turnNumber(latest),commander:player(latest.turn).name,
+      fleets,units:reports.length-fleets};
+  }
+  function contactReports(reports,links=false){
+    if(!reports.length)return "";
+    const bySite=new Map();
+    for(const r of reports.sort(recentFirst)){
+      const key=[r.world,r.round,r.turn,r.player,r.cleared].join(":");
+      if(!bySite.has(key))bySite.set(key,[]);
+      bySite.get(key).push(r);
+    }
+    const title=links?"Last known positions":"Last seen";
+    return `<section class="cp-sightings" aria-label="${title}">
+      <h3 class="cp-kicker">${CampaignAtlas.icon("history")}${title}</h3>
+      ${[...bySite.values()].map(group=>{
+        const r=group[0],p=player(r.player);
+        const vessels=group.filter(x=>x.kind==="fleet");
+        const troops=group.filter(x=>x.kind==="unit");
+        const shipIds=new Set(vessels.map(f=>f.id));
+        const row=(label,symbol,list)=>list.length?`<div class="cp-sighting-row">
+          <b>${icon(symbol)}${esc(label)}</b><span>${list.map(x=>esc(x.name)).join(" · ")}</span></div>`:"";
+        return `<article class="cp-sighting" data-cleared="${r.cleared}">
+          ${links?button("go",world(r.world).name,"aim",r.world,"cp-wide"):""}
+          <strong>Round ${r.round} · Turn ${turnNumber(r)}</strong>
+          <small>${esc(player(r.turn).name)} in command</small>
+          <div class="cp-sighting-side">${team(p)}</div>
+          ${row("In orbit","ship",vessels)}
+          ${vessels.map(f=>row("Aboard "+f.name,"shield",troops.filter(u=>u.fleet===f.id))).join("")}
+          ${row("Embarked","shield",troops.filter(u=>u.fleet&&!shipIds.has(u.fleet)))}
+          ${row("On the surface","shield",troops.filter(u=>!u.fleet))}
+          <small>${r.cleared?"Cleared on last check · Historical position":"Unconfirmed · Positions may have changed"}</small>
+        </article>`;
+      }).join("")}</section>`;
+  }
   function updateMap(){
     const hidden=concealed(),seat=hidden?live.info().seat:-1;
     const own=s.players[seat]?.id,visible=x=>!hidden||x.player===own;
@@ -786,6 +831,7 @@ const Campaign=(()=>{
     const zones=deploying&&lobby()&&live.info().seat>=0?CampaignMuster.allowed(s,live.info().seat).map(w=>w.id):[];
     map.update({seed:s.seed,star:s.star,selected,links:s.links,destinations:plot?S.neighbors(s,selected):zones,worlds:s.worlds.map(w=>({
       ...w,...(hidden?{site:w.site,relic:s.relics?.some(r=>r.world===w.id)}:ops.mapMeta(s,w)),fog:!inSight(w.id),color:player(w.owner)?.color||null,
+      lastSeen:lastContact(w.id),
       garrisons:s.players.map(p=>({color:p.color,units:troops.filter(u=>u.world===w.id&&u.player===p.id).length})).filter(x=>x.units),
       ground:troops.filter(u=>u.world===w.id).length,
       fleets:onWorld(w.id).filter(f=>visible(f)&&f.hull).map(f=>({color:player(f.player).color,name:f.name,
@@ -1083,8 +1129,11 @@ const Campaign=(()=>{
         <div>Surface <strong>${team(player(w.owner))}${w.defence?" · +"+w.defence+" defence":""}</strong></div>
         <div>Orbit <strong>${orbitLabel(w.id)}</strong></div>
         ${!seen?"":`<div>${fogged()?"Your supply":"Supply"} <strong>${supplied?"Connected":player(s.viewer||p.id).home===w.id?"Home reserves":"Out of supply"}</strong></div>`}</div>`;
+    if(!seen){
+      const history=contactReports(sightings().filter(r=>!r.cleared&&r.world===w.id));
+      html+=history||help(s.viewer?"No contact. Bring a fleet into orbit or deploy troops on the surface to see enemy forces here.":"Spectator view · Force positions are hidden.");
+    }
     html+=ops.header(s,!readOnly)+ops.sector(s,w,!readOnly);
-    if(!seen)html+=help(s.viewer?"No contact. Bring a fleet into orbit or deploy troops on the surface to see enemy forces here.":"Spectator view · Force positions are hidden.");
     if(!readOnly&&seen){
       if(!s.ap)html+=help("No orders left. End your turn to pass command.");
       else if(enemies.length)html+=help("Hostile ships block landings and embarkation."+(blocked&&conquest()?" The blockade also stops this world scoring.":"")+
@@ -1139,15 +1188,19 @@ const Campaign=(()=>{
   }
   function unitsView(){
     const opts=[{id:"all",name:"All players"},{id:"here",name:"At "+world(selected).name},...s.players];
-    return ops.header(s,editable())+select("Show forces","filter",choices(opts,unitFilter))+
-      s.players.filter(p=>["all","here",p.id].includes(unitFilter)).map(p=>{
+    if(fogged()&&s.viewer)opts.splice(1,0,{id:"history",name:"Last known positions"});
+    const history=contactReports(sightings().filter(r=>unitFilter==="here"?r.world===selected:
+      ["all","history",r.player].includes(unitFilter)),true);
+    const head=ops.header(s,editable())+select("Show forces","filter",choices(opts,unitFilter));
+    if(unitFilter==="history")return head+(history||msg("No lost contacts. Enemy positions appear here when you lose sight of them."));
+    return head+s.players.filter(p=>["all","here",p.id].includes(unitFilter)).map(p=>{
         const units=s.units.filter(u=>u.player===p.id&&(unitFilter!=="here"||u.remaining&&located(u)===selected));
         const ships=s.fleets.filter(f=>f.player===p.id&&(unitFilter!=="here"||f.world===selected));
         const contact=fogged()&&p.id!==s.viewer;
         return `<div class="cp-line"><b>${team(p)}</b><strong>${contact?"Contacts":sum(units)}</strong></div>`+
           ships.map(f=>button("go",f.name+" · "+world(f.world).name+" · "+f.hull+"/"+f.max,"ship",f.world,"cp-wide")).join("")+
           units.map(unitLine).join("")+(!units.length?msg(contact?"No units in sight.":"No units in this sector."):"");
-      }).join("");
+      }).join("")+history;
   }
   function scoresView(){
     if(!conquest())return M.standings(s);
@@ -1191,7 +1244,7 @@ const Campaign=(()=>{
       help("Original campaign rules. Set the points limit under System, then choose Invite friends. Each commander chooses an army, deploys fleets and units and selects Ready. The host starts play. The active commander enters both sides’ dice and results.")+
         msg(limitLabel(s)+". Reserves and equipment count. Fleets cost no points. Under Forces, choose each commander’s starting planets. These limits end when play begins.")+
         msg("Only you can see your deployment until the final Ready locks it. If seats are open, the host can cover them after all seated players are ready.")+
-        (s.fog?help(fogRule)+msg("Contacts disappear when your last force leaves. Control, scores and the routes between planets remain public. Spectators see no forces."):"")+
+        (s.fog?help(fogRule)+msg("An amber clock marks the last known position of an enemy. R2 · T3 means round 2, the third commander’s turn. Select that planet for the report, or choose Units → Last known positions. A new sighting replaces the old one. Checking an empty planet clears its marker. Spectators have no contact history."):"")+
       `<h3>1 · Secure orbit</h3>${msg("Each action point (AP) buys one order. Move one route or engage an enemy fleet at the same world. Broadside beats screen, screen beats intercept and intercept beats broadside.")}
       ${msg("Roll D6 plus twice attack for broadside, twice armour for screen, or attack plus armour for intercept. Add 2 for the winning tactic. A tie damages both ships. The loser takes 1 damage, or 2 when beaten by 3 or more, and retreats. Disabled fleets return home with their cargo.")}
       <h3>2 · Land and fight</h3>${msg("Hostile ships stop transfers and scoring. Select Land troops to disembark one or more units. On an empty world this claims it. Against a garrison, fight on the tabletop using Battle Mode or enter a result.")}

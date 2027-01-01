@@ -109,6 +109,17 @@ body.cp-open #toast{bottom:76px;pointer-events:none;width:max-content;max-height
 .cp-row button{flex:auto}
 .cp-sector>div:not(.cp-kicker){font-size:15px;color:var(--subtle);margin:5px 0;align-items:start;justify-content:space-between}
 .cp-sector strong{color:white;text-align:right}
+.cp-sightings .cp-kicker{color:#ffc26d}
+.cp-sighting{padding:12px 13px;margin:9px 0 13px;border:1px dashed #af8555;border-left:3px solid #dbac66;background:linear-gradient(115deg,#342817a6,#0b101ad9);overflow-wrap:anywhere}
+.cp-sighting>strong{display:block;color:#ffcf86;letter-spacing:.5px}
+.cp-sighting>small{display:block;margin-top:3px}
+.cp-sighting button.cp-wide{margin:0 0 10px}
+.cp-sighting-side{margin:10px 0 7px;padding-top:8px;border-top:1px solid #ffffff20;font-weight:650;color:#f4e3c0}
+.cp-sighting-row{font-size:15px;line-height:1.4;margin:6px 0 10px}
+.cp-sighting-row b{display:flex;align-items:center;gap:6px;color:#dec398;font-size:14px;margin-bottom:2px}
+.cp-sighting-row svg{flex:none}
+.cp-sighting[data-cleared=true]{background:var(--glass);border-color:#847f75}
+.cp-sighting[data-cleared=true]>strong,.cp-sighting[data-cleared=true] .cp-sighting-row b{color:#cec7ba}
 .cp-dot{display:inline-block;border-radius:1px;transform:rotate(45deg);margin:0 8px 1px 3px;background:var(--team);width:9px;height:9px;flex:none;box-shadow:0 0 9px color-mix(in srgb,var(--team) 33%,transparent)}
 .cp-vessel,.cp-side{border:1px solid #ffffff25;border-left:2px solid var(--team);padding:11px 12px 7px;margin:8px 0;background:var(--glass)}
 .cp-vessel>.cp-line{margin-top:0}

@@ -326,13 +326,14 @@ const CampaignMap=(()=>{
       {x:center.x-sunRadius,y:center.y-sunRadius,w:sunRadius*2,h:sunRadius*2}];
     for(const p of points){
       const r=p.r+6;
+      p.marks=markers(p.body);
       obstacles.push({x:p.x-r,y:p.y-r,w:r*2,h:r*2});
     }
     // Reserve the selected name first. Try all four cardinal directions and
     // diagonals before abbreviating a long label or omitting a crowded one.
-    const priority=p=>p.body.id===selected?4:p.body.id===hover?3:
-      p.body.strike||p.body.convoys||p.body.relic===true?2:
-      p.body.fleets?.length||garrisons(p.body).length?1:0;
+    const priority=p=>p.body.id===selected?5:p.body.id===hover?4:
+      p.body.strike||p.body.convoys||p.body.relic===true?3:
+      p.body.fleets?.length||garrisons(p.body).length?2:p.marks.some(m=>m.key==="history")?1:0;
     const ordered=points.slice().sort((a,b)=>priority(b)-priority(a)||b.z-a.z);
     const result=[];
     for(const p of ordered){
@@ -340,8 +341,8 @@ const CampaignMap=(()=>{
       if(x<0||y<0||x>w||y>h)continue;
       const badges=counters(body,active&&w>350?4:tight?2:small?3:4);
       const marks=[];
-      for(const mark of markers(body)){
-        if(mark.key==="convoy")badges.push(mark);
+      for(const mark of p.marks){
+        if(mark.key==="convoy"||mark.key==="history")badges.push(mark);
         else marks.push(mark);
       }
       // A lone site and a single counter can share the second line on
@@ -376,7 +377,16 @@ const CampaignMap=(()=>{
         }
         if(best.cost<28)break;
       }
-      if(!hot&&best.cost>best.w*best.h*.85)continue;
+      if(!hot&&best.cost>best.w*best.h*.85){
+        // Tight clusters can hide a label. Keep the clock on the planet
+        // so the player can tap it to inspect the dated report.
+        const history=badges.find(item=>item.key==="history");
+        if(history){
+          circle(ctx,x,y,9,"#14100def");
+          CampaignAtlas.draw(ctx,"history",x,y,15,history.color);
+        }
+        continue;
+      }
       const b=best;
       obstacles.push(b);p.label=b;
       result.push({b,badges,badgeWidth,hot,active,p,marks});
@@ -419,7 +429,8 @@ const CampaignMap=(()=>{
           ctx.fillStyle=tint;ctx.beginPath();ctx.moveTo(start,base-5);ctx.lineTo(start+11,base-5);
           ctx.lineTo(start+10,base+3);ctx.lineTo(start+5.5,base+6);ctx.lineTo(start+1,base+3);ctx.closePath();ctx.fill();
         }else if(!item.more)vessel(ctx,start+6,base,tint,.85);
-        ctx.fillStyle="#f6edda";ctx.fillText(item.n,start+item.w/2+(item.more?0:8),base);
+        ctx.fillStyle=item.key==="history"?tint:"#f6edda";
+        ctx.fillText(item.n,start+item.w/2+(item.more?0:8),base);
         start+=item.w+7;
       }
     }
